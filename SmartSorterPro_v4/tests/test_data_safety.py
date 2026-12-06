@@ -123,6 +123,7 @@ def test_sort_stops_when_previous_journal_exists(tmp_path, monkeypatch):
     assert source.read_text(encoding="utf-8") == "keep"
     assert json.loads(log_path.read_text(encoding="utf-8")) == pending
 
+    assert not (tmp_path / "Docs").exists()
 
 def test_move_file_uses_exclusive_copy_when_link_is_unavailable(tmp_path, monkeypatch):
     source = tmp_path / "source.bin"
@@ -270,3 +271,34 @@ def test_move_file_reports_link_created_but_source_unlink_failed(tmp_path, monke
 
     assert source.read_bytes() == b"same disk data"
     assert destination.read_bytes() == b"same disk data"
+
+
+def test_existing_journal_does_not_create_duplicate_quarantine(tmp_path, monkeypatch):
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"same")
+    destination = tmp_path / "Images_Web" / "photo.jpg"
+    destination.parent.mkdir()
+    destination.write_bytes(b"same")
+    log_path = tmp_path / "sort_log.json"
+    pending = {"moves": [["older.txt", "Docs/older.txt"]], "failed": []}
+    log_path.write_text(json.dumps(pending, encoding="utf-8"), encoding="utf-8")
+
+    monkeypatch.setattr(sorter, "get_config", lambda: {
+        "extensions": {"Images_Web": [".jpg"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": False},
+    })
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _: False)
+    monkeypatch.setattr(sorter, "are_files_duplicates", lambda *_: True)
+
+    result = sorter.sort_directory(str(tmp_path), silent=True)
+
+    assert result[1] == 1
+    assert source.read_bytes() == b"same"
+    assert destination.read_bytes() == b"same"
+    assert not (tmp_path / ".SmartSorterPro_Quarantine").exists()
+    assert json.loads(log_path.read_text(encoding="utf-8")) == pending
