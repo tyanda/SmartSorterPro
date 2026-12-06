@@ -8,15 +8,20 @@
 import json
 import logging
 import os
+import sys
+import tempfile
+from copy import deepcopy
 from pathlib import Path
 
 logger = logging.getLogger("SmartSorterPro")
 
-# Путь к файлу конфигурации (рядом с main.py или в корне проекта)
-CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.json")
-
-# Путь к пользовательскому конфигу (сохраняется последний путь и настройки)
-USER_CONFIG_PATH = Path.home() / ".smartsorter_config.json"
+# В установленной сборке настройки хранятся в профиле пользователя.
+APP_DATA_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "SmartSorterPro"
+if getattr(sys, "frozen", False):
+    CONFIG_PATH = str(APP_DATA_DIR / "config.json")
+else:
+    CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.json")
+USER_CONFIG_PATH = APP_DATA_DIR / "user_settings.json"
 
 # Конфигурация по умолчанию
 DEFAULT_CONFIG = {
@@ -81,6 +86,17 @@ DEFAULT_CONFIG = {
 _config_cache = None
 
 
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Рекурсивно объединяет конфигурацию с сохранением вложенных дефолтов."""
+    merged = deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def get_config() -> dict:
     """
     Загружает конфигурацию из config.json.
@@ -98,7 +114,7 @@ def get_config() -> dict:
 
     if not os.path.exists(CONFIG_PATH):
         logger.warning("config.json не найден, используются настройки по умолчанию")
-        _config_cache = DEFAULT_CONFIG.copy()
+        _config_cache = deepcopy(DEFAULT_CONFIG)
         return _config_cache
 
     try:
@@ -106,14 +122,15 @@ def get_config() -> dict:
             config = json.load(f)
 
         # Мержим с дефолтной конфигурацией (чтобы новые поля появлялись)
-        merged = DEFAULT_CONFIG.copy()
-        merged.update(config)
+        if not isinstance(config, dict):
+            raise ValueError("Корень config.json должен быть JSON-объектом")
+        merged = _deep_merge(DEFAULT_CONFIG, config)
         _config_cache = merged
         logger.info("Конфигурация загружена из config.json")
         return _config_cache
     except (json.JSONDecodeError, OSError) as e:
         logger.error("Ошибка загрузки config.json: %s. Используются настройки по умолчанию.", e)
-        _config_cache = DEFAULT_CONFIG.copy()
+        _config_cache = deepcopy(DEFAULT_CONFIG)
         return _config_cache
 
 
@@ -140,13 +157,28 @@ def save_config(config: dict) -> bool:
         True если сохранение успешно, False в противном случае
     """
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=4, ensure_ascii=False)
+        if not isinstance(config, dict):
+            raise TypeError("Конфигурация должна быть словарём")
+        target = Path(CONFIG_PATH)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_path = tempfile.mkstemp(prefix=".config.", suffix=".tmp", dir=str(target.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=4, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, target)
+        except Exception:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            raise
         global _config_cache
-        _config_cache = config
-        logger.info("Конфигурация сохранена в config.json")
+        _config_cache = deepcopy(config)
+        logger.info("Конфигурация сохранена: %s", target)
         return True
-    except (OSError, TypeError) as e:
+    except (OSError, TypeError, ValueError) as e:
         logger.error("Ошибка сохранения config.json: %s", e)
         return False
 
