@@ -287,7 +287,8 @@ def sort_directory(
 
         # Приоритет 0: ИИ-классификация (семантические паттерны, даты, контент)
         if ai_enabled:
-            ai_result = ai_classify(item, item_path, name_patterns)
+            ai_settings = config.get("ai_classification", {})
+            ai_result = ai_classify(item, item_path, name_patterns, ai_settings)
             if ai_result:
                 target_category = ai_result.get("category")
                 ai_subfolder = ai_result.get("subfolder")
