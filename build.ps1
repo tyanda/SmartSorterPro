@@ -63,4 +63,8 @@ if (-not $IsccPath) {
 Write-Host "[3/3] Building installer..." -ForegroundColor Cyan
 & $IsccPath (Join-Path $ProjectRoot "installer.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+$InstallerPath = Join-Path $ProjectRoot "Output\SmartSorterPro_Setup_v4.1.0.exe"
+if (-not (Test-Path $InstallerPath)) { throw "Expected installer was not created: $InstallerPath" }
+$installerSizeMB = [math]::Round((Get-Item -LiteralPath $InstallerPath).Length / 1MB, 2)
+Write-Host "Created $InstallerPath ($installerSizeMB MB)" -ForegroundColor Green
 Write-Host "Build completed successfully." -ForegroundColor Green
