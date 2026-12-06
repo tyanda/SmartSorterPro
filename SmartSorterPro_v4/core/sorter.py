@@ -27,6 +27,53 @@ logger = logging.getLogger("SmartSorterPro")
 # Системные файлы, которые игнорируем
 IGNORE_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
+PROJECT_CONFIG_FILES = {
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+    "gemfile",
+    "cmakelists.txt",
+}
+PROJECT_FILE_EXTENSIONS = {
+    ".sln", ".slnx", ".csproj", ".vbproj", ".fsproj",
+    ".flp", ".als", ".logicx", ".cpr",
+    ".prproj", ".aep", ".blend", ".uproject",
+}
+PROJECT_DIRECTORY_EXTENSIONS = {".logicx", ".xcodeproj", ".xcworkspace"}
+
+
+def _scan_project_directory(directory_path: str):
+    """Одним проходом ищет прямые признаки проекта и возвращает файлы/папки."""
+    files = []
+    directories = []
+    marker = None
+    with os.scandir(directory_path) as entries:
+        for entry in entries:
+            lower_name = entry.name.lower()
+            is_dir = entry.is_dir(follow_symlinks=True)
+            is_file = entry.is_file(follow_symlinks=True)
+            if is_file:
+                files.append(entry.name)
+            if is_dir:
+                directories.append(os.path.join(directory_path, entry.name))
+
+            if marker is None:
+                if lower_name == ".git" and (is_dir or is_file):
+                    marker = ".git"
+                elif is_file and lower_name in PROJECT_CONFIG_FILES:
+                    marker = entry.name
+                elif (is_file or is_dir) and os.path.splitext(lower_name)[1] in PROJECT_FILE_EXTENSIONS:
+                    marker = entry.name
+                elif is_dir and os.path.splitext(lower_name)[1] in PROJECT_DIRECTORY_EXTENSIONS:
+                    marker = entry.name
+    return marker, files, directories
+
 
 def move_file(src: str, dest: str) -> None:
     """
@@ -154,6 +201,7 @@ def sort_directory(
     name_patterns = config.get("name_patterns", {})
     sample_size = config.get("dedup", {}).get("sample_size_mb", 1) * 1024 * 1024
     ai_enabled = config.get("ai_classification", {}).get("enabled", True)
+    protect_projects = config.get("protect_projects", True)
 
     moved_count = 0
     error_count = 0
@@ -162,11 +210,7 @@ def sort_directory(
     duplicate_tasks = []
 
     try:
-        items = [
-            f
-            for f in os.listdir(directory_path)
-            if os.path.isfile(os.path.join(directory_path, f))
-        ]
+        selected_marker, items, child_directories = _scan_project_directory(directory_path)
     except PermissionError as e:
         logger.error("Нет прав на чтение папки %s: %s", directory_path, e)
         return 0, 0, 0, 0
@@ -174,8 +218,47 @@ def sort_directory(
         logger.error("Ошибка при чтении папки %s: %s", directory_path, e)
         return 0, 0, 0, 0
 
-    total = len(items)
     prefix = "[АНАЛИЗ] " if dry_run else ""
+    if protect_projects:
+        # Проверяем выбранную папку и родителей: вложенная папка тоже часть проекта.
+        candidate = os.path.abspath(directory_path)
+        while candidate:
+            marker = selected_marker if candidate == os.path.abspath(directory_path) else None
+            if marker is None and candidate != os.path.abspath(directory_path):
+                try:
+                    marker, _, _ = _scan_project_directory(candidate)
+                except OSError:
+                    marker = None
+            if marker:
+                logger.info(
+                    "%sПроект пропущен целиком: %s (признак: %s)",
+                    prefix,
+                    candidate,
+                    marker,
+                )
+                return 0, 0, 1, 0
+            parent = os.path.dirname(candidate)
+            if parent == candidate:
+                break
+            candidate = parent
+
+        # Сортировщик работает только с файлами выбранного уровня. Проверяем его
+        # непосредственные подпапки, но внутрь обнаруженных проектов не заходим.
+        for child_path in child_directories:
+            try:
+                child_marker, _, _ = _scan_project_directory(child_path)
+            except OSError:
+                continue
+            if child_marker:
+                skipped_count += 1
+                logger.info(
+                    "%sПроектная папка пропущена: %s (признак: %s)",
+                    prefix,
+                    child_path,
+                    child_marker,
+                )
+
+    total = len(items)
     self_names = get_self_filenames()
 
     # Фаза 1: Сбор задач на перемещение
