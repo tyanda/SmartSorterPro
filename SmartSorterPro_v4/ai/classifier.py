@@ -15,6 +15,7 @@
 import logging
 import os
 import re
+import zipfile
 from typing import Optional
 
 logger = logging.getLogger("SmartSorterPro")
@@ -42,7 +43,7 @@ SEMANTIC_PATTERNS: dict[str, list[dict]] = {
         },
         {
             "patterns": [
-                r"акт", r"act", r"накладная", r"waybill", r"приемка",
+                r"(?<![а-яёa-z0-9])акт(?![а-яёa-z0-9])", r"(?<![а-яёa-z0-9])act(?![а-яёa-z0-9])", r"накладная", r"waybill", r"приемка",
                 r"acceptance", r"certificate",
             ],
             "subfolder": "Акты",
@@ -208,7 +209,6 @@ CONTENT_SIGNATURES: list[dict] = [
     {"name": "WAV", "bytes": [b"RIFF", b"WAVE"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
     {"name": "TIFF", "bytes": [b"MM\x00\x2a", b"II\x2a\x00"], "offset": 0, "category": "Photos_RAW", "subfolder": None},
     {"name": "EXE", "bytes": [b"MZ"], "offset": 0, "category": "Apps", "subfolder": None},
-    {"name": "MSI", "bytes": [b"\xd0\xcf\x11\xe0"], "offset": 0, "category": "Apps", "subfolder": None},
 ]
 
 
@@ -236,6 +236,22 @@ def classify_by_content_signature(file_path: str) -> Optional[dict]:
     header = read_file_header(file_path, 32)
     if header is None:
         return None
+
+    # OOXML-документы используют ZIP-контейнер, поэтому одной PK-сигнатуры
+    # недостаточно: отличаем Office от обычных архивов по внутренней структуре.
+    if zipfile.is_zipfile(file_path):
+        try:
+            with zipfile.ZipFile(file_path) as archive:
+                names = set(archive.namelist())
+            if "[Content_Types].xml" in names:
+                if any(name.startswith("word/") for name in names):
+                    return {"category": "Docs", "subfolder": None}
+                if any(name.startswith("xl/") for name in names):
+                    return {"category": "Docs", "subfolder": None}
+                if any(name.startswith("ppt/") for name in names):
+                    return {"category": "Docs", "subfolder": None}
+        except (OSError, zipfile.BadZipFile):
+            pass
 
     for sig in CONTENT_SIGNATURES:
         match = True
@@ -321,7 +337,7 @@ def classify_by_date_pattern(filename: str) -> Optional[dict]:
     return None
 
 
-def ai_classify(filename: str, file_path: str, name_patterns: dict) -> Optional[dict]:
+def ai_classify(filename: str, file_path: str, name_patterns: dict, settings: Optional[dict] = None) -> Optional[dict]:
     """
     Многоуровневая ИИ-классификация файла.
 
@@ -338,20 +354,24 @@ def ai_classify(filename: str, file_path: str, name_patterns: dict) -> Optional[
     Returns:
         dict с ключами 'category' и 'subfolder' или None
     """
+    settings = settings or {}
     # Уровень 1: Семантические паттерны
-    result = classify_by_semantic_pattern(filename)
-    if result:
-        return result
+    if settings.get("use_semantic_patterns", True):
+        result = classify_by_semantic_pattern(filename)
+        if result:
+            return result
 
     # Уровень 2: Паттерны дат
-    result = classify_by_date_pattern(filename)
-    if result:
-        return result
+    if settings.get("use_date_patterns", True):
+        result = classify_by_date_pattern(filename)
+        if result:
+            return result
 
     # Уровень 3: Сигнатуры содержимого
-    result = classify_by_content_signature(file_path)
-    if result:
-        return result
+    if settings.get("use_content_signatures", True):
+        result = classify_by_content_signature(file_path)
+        if result:
+            return result
 
     # Уровень 4: Паттерны из config.json
     name_lower = filename.lower()

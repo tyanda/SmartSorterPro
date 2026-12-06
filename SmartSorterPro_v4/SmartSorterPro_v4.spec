@@ -6,7 +6,7 @@ import sys
 block_cipher = None
 
 # Корень проекта — директория, где лежит .spec файл
-project_root = os.path.dirname(os.path.abspath('SmartSorterPro_v4.spec'))
+project_root = os.path.abspath(SPECPATH)
 
 a = Analysis(
     ['main.py'],
@@ -66,7 +66,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='SmartSorterPro_v4',
+    name='SmartSorterPro',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

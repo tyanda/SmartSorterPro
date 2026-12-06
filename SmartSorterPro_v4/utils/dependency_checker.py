@@ -51,7 +51,7 @@ def _install_missing(missing: list[tuple[str, str, bool]]) -> None:
     for pip_name, _, _ in missing:
         subprocess.run(
             [sys.executable, "-m", "pip", "install", pip_name],
-            check=False,
+            check=True,
         )
 
 
@@ -105,10 +105,18 @@ def _show_ctk_dialog(missing: list[tuple[str, str, bool]]) -> None:
     def install_and_exit():
         btn.configure(state="disabled", text="Установка...")
         win.update()
-        _install_missing(missing)
+        try:
+            _install_missing(missing)
+        except subprocess.CalledProcessError as exc:
+            messagebox.showerror(
+                "Ошибка установки",
+                f"Не удалось установить зависимости (код {exc.returncode}). Проверьте интернет и права доступа.",
+            )
+            btn.configure(state="normal", text="Повторить установку")
+            return
         messagebox.showinfo(
             "Готово",
-            "Все доступные зависимости установлены. Перезапустите приложение.",
+            "Команды установки завершились успешно. Перезапустите приложение.",
         )
         win.destroy()
         sys.exit(0)
@@ -162,10 +170,17 @@ def check_dependencies() -> bool:
     except ImportError:
         # Если customtkinter недоступен — используем стандартный tkinter
         if _show_tkinter_dialog(missing):
-            _install_missing(missing)
+            try:
+                _install_missing(missing)
+            except subprocess.CalledProcessError as exc:
+                messagebox.showerror(
+                    "Ошибка установки",
+                    f"Не удалось установить зависимости (код {exc.returncode}).",
+                )
+                sys.exit(1)
             messagebox.showinfo(
                 "Готово",
-                "Зависимости установлены. Перезапустите приложение.",
+                "Команды установки завершились успешно. Перезапустите приложение.",
             )
         else:
             messagebox.showwarning(

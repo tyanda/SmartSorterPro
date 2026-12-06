@@ -2,9 +2,9 @@
 ; Требуется Inno Setup 6+ (https://jrsoftware.org/isdl.php)
 
 #define MyAppName "SmartSorterPro"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "4.1.0"
 #define MyAppPublisher "SmartSorterPro"
-#define MyAppURL "https://github.com/yourusername/SmartSorterPro"
+#define MyAppURL "https://github.com/tyanda/SmartSorterPro"
 #define MyAppExeName "SmartSorterPro.exe"
 
 [Setup]
@@ -43,7 +43,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на &рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: checkedonce
-Name: "quicklaunchicon"; Description: "Создать ярлык в &панели быстрого запуска"; GroupDescription: "Дополнительные ярлыки:"; Flags: checkedonce; OnlyBelowVersion: 6.01; Check: not IsAdminInstallMode
 
 [Files]
 ; Основной исполняемый файл
