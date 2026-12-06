@@ -112,13 +112,18 @@ def get_config() -> dict:
     if _config_cache is not None:
         return _config_cache
 
-    if not os.path.exists(CONFIG_PATH):
+    config_source = Path(CONFIG_PATH)
+    if not config_source.exists() and getattr(sys, "frozen", False):
+        bundled_config = Path(getattr(sys, "_MEIPASS", "")) / "config.json"
+        if bundled_config.is_file():
+            config_source = bundled_config
+    if not config_source.exists():
         logger.warning("config.json не найден, используются настройки по умолчанию")
         _config_cache = deepcopy(DEFAULT_CONFIG)
         return _config_cache
 
     try:
-        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(config_source, "r", encoding="utf-8") as f:
             config = json.load(f)
 
         # Мержим с дефолтной конфигурацией (чтобы новые поля появлялись)
