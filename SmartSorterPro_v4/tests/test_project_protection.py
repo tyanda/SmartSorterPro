@@ -174,3 +174,22 @@ def test_dry_run_reports_project_folder_without_changing_files(tmp_path, monkeyp
     assert photo.read_bytes() == b"photo"
     assert not (tmp_path / "Images_Web").exists()
     assert "[АНАЛИЗ] Проектная папка пропущена" in caplog.text
+
+def test_symlink_to_project_subdirectory_is_protected(tmp_path, monkeypatch):
+    _enable_project_protection(monkeypatch)
+    project = tmp_path / "real_project"
+    selected = project / "assets"
+    selected.mkdir(parents=True)
+    (project / "pyproject.toml").write_text("[project]", encoding="utf-8")
+    source = selected / "photo.jpg"
+    source.write_bytes(b"keep inside project")
+
+    alias = tmp_path / "external_alias"
+    try:
+        alias.symlink_to(selected, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+
+    assert sorter.sort_directory(str(alias), silent=True) == (0, 0, 1, 0)
+    assert source.read_bytes() == b"keep inside project"
+    assert not (selected / "Images_Web").exists()
