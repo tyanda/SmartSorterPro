@@ -302,3 +302,43 @@ def test_existing_journal_does_not_create_duplicate_quarantine(tmp_path, monkeyp
     assert destination.read_bytes() == b"same"
     assert not (tmp_path / ".SmartSorterPro_Quarantine").exists()
     assert json.loads(log_path.read_text(encoding="utf-8")) == pending
+
+
+def test_cancel_during_duplicate_check_does_not_publish_journal_or_create_quarantine(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"same")
+    destination = tmp_path / "Images_Web" / "photo.jpg"
+    destination.parent.mkdir()
+    destination.write_bytes(b"same")
+    cancel_event = threading.Event()
+
+    monkeypatch.setattr(sorter, "get_config", lambda: {
+        "extensions": {"Images_Web": [".jpg"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": False},
+    })
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _: False)
+
+    def cancel_during_hash(*_args):
+        cancel_event.set()
+        return True
+
+    monkeypatch.setattr(sorter, "are_files_duplicates", cancel_during_hash)
+
+    result = sorter.sort_directory(
+        str(tmp_path), silent=True, cancel_flag=cancel_event
+    )
+
+    assert result == (0, 0, 0, 0)
+    assert source.read_bytes() == b"same"
+    assert destination.read_bytes() == b"same"
+    assert not (tmp_path / "sort_log.json").exists()
+    assert not (tmp_path / ".SmartSorterPro_Quarantine").exists()
