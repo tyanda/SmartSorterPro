@@ -448,6 +448,12 @@ def sort_directory(
                 else:
                     error_count += 1
 
+    # If cancellation arrives before the journal is published, no file operation
+    # has started yet. Return without creating a journal or destination folders.
+    if cancel_flag and cancel_flag.is_set():
+        logger.info("Сортировка отменена до начала перемещения файлов.")
+        return moved_count, error_count, skipped_count, duplicate_count
+
     # Журналируем план до изменений: после сбоя Undo сможет проверить пути.
     if not dry_run and (ready_to_move or duplicate_tasks):
         from .undo import write_sort_log
