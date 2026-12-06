@@ -212,6 +212,7 @@ def save_user_settings(data: dict) -> bool:
         True если сохранение успешно
     """
     try:
+        USER_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         USER_CONFIG_PATH.write_text(
             json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
         )
