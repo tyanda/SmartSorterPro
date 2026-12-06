@@ -19,6 +19,7 @@ def _app_with_locks():
         after=lambda delay, callback: callbacks.append((delay, callback)),
         destroy=lambda: destroyed.append(True),
     )
+    app._finish_close_when_idle = lambda: SmartSorterApp._finish_close_when_idle(app)
     return app, callbacks, destroyed
 
 
