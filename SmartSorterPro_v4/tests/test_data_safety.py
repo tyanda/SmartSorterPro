@@ -281,7 +281,7 @@ def test_existing_journal_does_not_create_duplicate_quarantine(tmp_path, monkeyp
     destination.write_bytes(b"same")
     log_path = tmp_path / "sort_log.json"
     pending = {"moves": [["older.txt", "Docs/older.txt"]], "failed": []}
-    log_path.write_text(json.dumps(pending, encoding="utf-8"), encoding="utf-8")
+    log_path.write_text(json.dumps(pending), encoding="utf-8")
 
     monkeypatch.setattr(sorter, "get_config", lambda: {
         "extensions": {"Images_Web": [".jpg"]},
