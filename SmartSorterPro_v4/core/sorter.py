@@ -11,10 +11,10 @@
 """
 
 import datetime
-import json
 import logging
 import os
 import shutil
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .hasher import are_files_duplicates
@@ -32,8 +32,9 @@ def move_file(src: str, dest: str) -> None:
     """
     Безопасное перемещение файла с поддержкой кросс-дисковых операций.
 
-    Сначала пробует os.rename (быстро, атомарно на одном диске).
-    Если файлы на разных дисках — использует shutil.move (копирование + удаление).
+    Сначала пробует атомарную жёсткую ссылку для перемещения на одном диске.
+    Для другого диска копирует во временный файл в папке назначения, затем
+    публикует его жёсткой ссылкой без перезаписи.
 
     Args:
         src: Исходный путь
@@ -43,9 +44,70 @@ def move_file(src: str, dest: str) -> None:
         OSError: При ошибках прав доступа, нехватке места и т.д.
     """
     try:
-        os.rename(src, dest)
+        os.link(src, dest)
+    except FileExistsError:
+        raise
     except OSError:
-        shutil.move(src, dest)
+        dest_dir = os.path.dirname(os.path.abspath(dest))
+        temp_path = None
+        temp_fd = None
+        try:
+            temp_fd, temp_path = tempfile.mkstemp(
+                prefix=f".{os.path.basename(dest)}.", suffix=".tmp", dir=dest_dir
+            )
+            with os.fdopen(temp_fd, "wb") as target:
+                temp_fd = None
+                with open(src, "rb") as source:
+                    shutil.copyfileobj(source, target)
+                target.flush()
+                os.fsync(target.fileno())
+            shutil.copystat(src, temp_path)
+            # Hard-link publication is atomic and fails if dest already exists.
+            os.link(temp_path, dest)
+        except Exception as copy_error:
+            if temp_fd is not None:
+                os.close(temp_fd)
+            cleanup_error = None
+            if temp_path is not None:
+                try:
+                    os.unlink(temp_path)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    cleanup_error = e
+
+            if cleanup_error is not None:
+                raise OSError(
+                    f"Не удалось очистить временный файл при переносе "
+                    f"'{src}' → '{dest}': {cleanup_error}. Исходный файл сохранён."
+                ) from copy_error
+            if isinstance(copy_error, FileExistsError):
+                raise FileExistsError(
+                    f"Файл назначения '{dest}' появился во время переноса; "
+                    f"исходный файл '{src}' сохранён."
+                ) from copy_error
+            raise OSError(
+                f"Не удалось безопасно перенести '{src}' → '{dest}'; "
+                f"временный файл очищен, исходник сохранён: {copy_error}"
+            ) from copy_error
+
+        try:
+            os.unlink(temp_path)
+        except OSError as e:
+            raise OSError(
+                f"Файл '{dest}' опубликован, но временный файл '{temp_path}' "
+                f"не удалось удалить. Исходник '{src}' сохранён."
+            ) from e
+
+    try:
+        os.unlink(src)
+    except OSError as e:
+        # Назначение уже готово. Оставляем оба имени и явно сообщаем об этом:
+        # автоматическая очистка могла бы удалить файл, уже заменённый другим процессом.
+        raise OSError(
+            f"Файл назначения '{dest}' создан, но исходный файл '{src}' "
+            "не удалось удалить. Оба файла сохранены; требуется ручная проверка."
+        ) from e
 
 
 def get_target_folder(base_path: str, category: str, aliases: dict) -> str:
@@ -97,7 +159,7 @@ def sort_directory(
     error_count = 0
     skipped_count = 0
     duplicate_count = 0
-    moves_made = []
+    duplicate_tasks = []
 
     try:
         items = [
@@ -252,17 +314,24 @@ def sort_directory(
                 if action == "delete":
                     duplicate_count += 1
                     if not dry_run:
-                        try:
-                            os.remove(t["src"])
-                            moved_count += 1
-                            if not silent:
-                                logger.info(
-                                    "%sУдален (дубликат): %s", prefix, t["item_name"]
-                                )
-                        except Exception as e:
-                            error_count += 1
-                            logger.error(
-                                "Ошибка удаления дубликата %s: %s", t["item_name"], e
+                        quarantine_dir = os.path.join(
+                            directory_path, ".SmartSorterPro_Quarantine"
+                        )
+                        os.makedirs(quarantine_dir, exist_ok=True)
+                        base_name, ext_name = os.path.splitext(t["item_name"])
+                        quarantine_path = os.path.join(quarantine_dir, t["item_name"])
+                        counter = 1
+                        while os.path.exists(quarantine_path):
+                            quarantine_path = os.path.join(
+                                quarantine_dir, f"{base_name}_{counter}{ext_name}"
+                            )
+                            counter += 1
+                        t["dest_final"] = quarantine_path
+                        t["dest_dir"] = quarantine_dir
+                        duplicate_tasks.append(t)
+                        if not silent:
+                            logger.info(
+                                "Дубликат будет перемещен в карантин: %s", t["item_name"]
                             )
                     else:
                         moved_count += 1
@@ -294,7 +363,36 @@ def sort_directory(
                 else:
                     error_count += 1
 
+    # Журналируем план до изменений: после сбоя Undo сможет проверить пути.
+    if not dry_run and (ready_to_move or duplicate_tasks):
+        from .undo import write_sort_log
+
+        log_path = os.path.join(directory_path, "sort_log.json")
+        planned_moves = ready_to_move + duplicate_tasks
+        log_data = {
+            "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "moves": [
+                [
+                    os.path.relpath(t["src"], directory_path),
+                    os.path.relpath(t["dest_final"], directory_path),
+                ]
+                for t in planned_moves
+            ],
+            "version": "4.1",
+            "failed": [],
+        }
+        try:
+            write_sort_log(log_path, log_data)
+        except Exception as e:
+            logger.error(
+                "Найден существующий журнал или не удалось его создать. "
+                "Сначала выполните Undo; перемещения отменены: %s",
+                e,
+            )
+            return moved_count, error_count + len(planned_moves), skipped_count, duplicate_count
+
     # Фаза 4: Перемещение файлов с shutil.move
+    ready_to_move = ready_to_move + duplicate_tasks
     total_moves = len(ready_to_move)
     for idx, t in enumerate(ready_to_move):
         if cancel_flag and cancel_flag.is_set():
@@ -304,12 +402,6 @@ def sort_directory(
         try:
             if not dry_run:
                 move_file(t["src"], t["dest_final"])
-                moves_made.append(
-                    [
-                        os.path.relpath(t["src"], directory_path),
-                        os.path.relpath(t["dest_final"], directory_path),
-                    ]
-                )
 
             moved_count += 1
             if not silent:
@@ -329,21 +421,6 @@ def sort_directory(
 
         if progress_callback and total_moves > 0:
             progress_callback(0.7 + idx / total_moves * 0.3)
-
-    # Фаза 5: Запись лога для отката
-    if moves_made and not dry_run:
-        log_path = os.path.join(directory_path, "sort_log.json")
-        log_data = {
-            "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "moves": moves_made,
-            "version": "4.0",
-        }
-        try:
-            with open(log_path, "w", encoding="utf-8") as f:
-                json.dump(log_data, f, indent=4, ensure_ascii=False)
-            logger.info("Лог сортировки записан: sort_log.json")
-        except Exception as e:
-            logger.error("Ошибка записи sort_log.json: %s", e)
 
     if not silent:
         summary_word = "Анализ завершен" if dry_run else "Сортировка завершена"

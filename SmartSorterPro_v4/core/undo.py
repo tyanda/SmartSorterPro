@@ -10,13 +10,14 @@
 import json
 import logging
 import os
+import tempfile
 
 from .sorter import move_file
 
 logger = logging.getLogger("SmartSorterPro")
 
 
-def write_sort_log(log_path: str, log_data: dict) -> None:
+def write_sort_log(log_path: str, log_data: dict, *, allow_existing: bool = False) -> None:
     """
     Атомарная запись лога сортировки.
 
@@ -31,13 +32,19 @@ def write_sort_log(log_path: str, log_data: dict) -> None:
         OSError: При ошибках записи
         TypeError: При проблемах сериализации JSON
     """
-    tmp_path = log_path + ".tmp"
+    log_dir = os.path.dirname(os.path.abspath(log_path))
+    fd, tmp_path = tempfile.mkstemp(prefix=".sort_log.", suffix=".tmp", dir=log_dir)
     try:
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(log_data, f, indent=4, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())  # Принудительный сброс на диск
-        os.replace(tmp_path, log_path)  # Атомарная замена
+        if allow_existing:
+            os.replace(tmp_path, log_path)
+        else:
+            # Публикует новый журнал атомарно и не заменяет уже существующий.
+            os.link(tmp_path, log_path)
+            os.remove(tmp_path)
         logger.info("Лог сортировки записан: %s", os.path.basename(log_path))
     except Exception:
         # Очищаем временный файл в случае ошибки
@@ -72,6 +79,7 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         return 0, 0
 
     moves = log_data.get("moves", [])
+    failures = list(log_data.get("failed", []))
     undone_count = 0
     errors_count = 0
 
@@ -83,15 +91,40 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         abs_src = os.path.join(directory_path, src) if not os.path.isabs(src) else src
 
         if not os.path.exists(abs_dest):
+            # Перемещение могло завершиться перед сбоем, а запись журнала — нет.
+            if os.path.exists(abs_src):
+                moves.remove([src, dest])
+                log_data["moves"] = moves
+                log_data["failed"] = failures
+                try:
+                    write_sort_log(log_path, log_data, allow_existing=True)
+                except Exception as e:
+                    logger.error("Не удалось обновить журнал отката: %s", e)
+                    errors_count += 1
+                else:
+                    undone_count += 1
+                continue
             logger.warning("Файл назначения не найден, пропуск: %s", abs_dest)
             errors_count += 1
+            failures.append({"src": src, "dest": dest, "error": "Файл назначения отсутствует"})
+            log_data["failed"] = failures
+            try:
+                write_sort_log(log_path, log_data, allow_existing=True)
+            except Exception as e:
+                logger.error("Не удалось сохранить ошибку отката: %s", e)
             continue
 
         try:
+            if os.path.exists(abs_src):
+                raise FileExistsError(f"Исходный путь уже занят: {abs_src}")
             os.makedirs(os.path.dirname(abs_src), exist_ok=True)
             # Используем move_file вместо os.rename для кросс-дискового отката
             move_file(abs_dest, abs_src)
             undone_count += 1
+            moves.remove([src, dest])
+            log_data["moves"] = moves
+            log_data["failed"] = failures
+            write_sort_log(log_path, log_data, allow_existing=True)
             logger.info(
                 "Отмена: %s ← %s",
                 os.path.basename(abs_src),
@@ -113,12 +146,20 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         except Exception as e:
             logger.error("Ошибка при возврате файла %s: %s", abs_dest, e)
             errors_count += 1
+            failures.append({"src": src, "dest": dest, "error": str(e)})
+            log_data["moves"] = moves
+            log_data["failed"] = failures
+            try:
+                write_sort_log(log_path, log_data, allow_existing=True)
+            except Exception as log_error:
+                logger.error("Не удалось сохранить ошибку отката: %s", log_error)
 
-    # Удаляем файл логов
-    try:
-        os.remove(log_path)
-    except Exception:
-        pass
+    # Удаляем журнал только после полного отката.
+    if not errors_count and not moves:
+        try:
+            os.remove(log_path)
+        except OSError as e:
+            logger.error("Не удалось удалить завершенный журнал: %s", e)
 
     logger.info(
         "Отмена завершена: возвращено файлов %d, ошибок %d",
