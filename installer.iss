@@ -43,7 +43,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на &рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: checkedonce
-Name: "quicklaunchicon"; Description: "Создать ярлык в &панели быстрого запуска"; GroupDescription: "Дополнительные ярлыки:"; Flags: checkedonce; OnlyBelowVersion: 6.01; Check: not IsAdminInstallMode
 
 [Files]
 ; Основной исполняемый файл
