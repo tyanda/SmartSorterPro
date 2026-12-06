@@ -354,9 +354,7 @@ def sort_directory(
     ready_to_move = []
 
     for task in move_tasks:
-        if not dry_run:
-            os.makedirs(task["dest_dir"], exist_ok=True)
-
+        # Keep the filesystem unchanged until the complete plan is journaled.
         if os.path.exists(task["dest_final"]):
             key = task["dest_final"]
             if key not in conflicts:
@@ -405,7 +403,6 @@ def sort_directory(
                         quarantine_dir = os.path.join(
                             directory_path, ".SmartSorterPro_Quarantine"
                         )
-                        os.makedirs(quarantine_dir, exist_ok=True)
                         base_name, ext_name = os.path.splitext(t["item_name"])
                         quarantine_path = os.path.join(quarantine_dir, t["item_name"])
                         counter = 1
@@ -489,6 +486,8 @@ def sort_directory(
 
         try:
             if not dry_run:
+                # The journal has been published; create folders only at execution.
+                os.makedirs(t["dest_dir"], exist_ok=True)
                 move_file(t["src"], t["dest_final"])
 
             moved_count += 1
