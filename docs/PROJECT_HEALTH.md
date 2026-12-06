@@ -28,13 +28,13 @@
 | Watchdog | 5.5 | Lifecycle и callback shutdown требуют тестирования |
 | Dependency Checker | 5.5 | Runtime install/frozen environment требует отдельного этапа |
 | File Utils | 5.8 | Задержка 100 мс на файл остаётся задачей |
-| Build / CI | 6.6 | Последний workflow run #66 успешен; GUI smoke test не подтверждён |
+| Build / CI | 6.6 | Последний базовый workflow #66 успешен; GUI commit CI #73 не прошёл тесты; исправление fixture ожидает повторной проверки |
 
 ## Выполнено в текущем цикле
 
 - [x] Этап 0: повторно проверены repo metadata, PR #3, compare с main, HEAD, дерево, ключевые документы и CI run #66.
 - [x] Подтверждено отсутствие `PROJECT_HEALTH.md`, `PROJECT_CHANGELOG.md`, `PROJECT_TEST_REPORT.md`, `PROJECT_SESSION_STATE.md` до текущего цикла.
-- [~] Этап 1 GUI: внесено исправление ожидания `sorting_lock` и подавления UI completion при закрытии; CI и регрессионные тесты ожидают выполнения.
+- [~] Этап 1 GUI: исправление внесено; первая проверка CI #73 выявила две ошибки в тестовом fixture (62 passed, 2 failed). Fixture исправлен в `4da1722`; повторный CI ожидается.
 
 ## Открытые риски
 
@@ -42,6 +42,7 @@
 
 ## Последние проверки
 
+- GitHub Actions #73: FAIL на тестах (62 passed, 2 failed); см. PROJECT_TEST_REPORT.md.
 - GitHub Actions run #66, commit `4281f1c`: completed / success. Выполнены установка зависимостей, compile, tests, Windows build EXE/installer и проверка артефактов.
 - Локальные тесты, GUI desktop smoke test, локальный Git status и ручная проверка установщика в этой сессии не выполнялись.
 
