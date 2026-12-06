@@ -1,0 +1,14 @@
+# SmartSorterPro v4 — зависимости
+
+# Обязательные
+customtkinter>=5.2.0
+Pillow>=10.0.0
+
+# Опциональные (для HEIC)
+pillow-heif>=0.13.0
+
+# Опциональные (для watchdog мониторинга)
+watchdog>=3.0.0
+
+# Опциональные (для Drag & Drop)
+tkinterdnd2>=0.3.0

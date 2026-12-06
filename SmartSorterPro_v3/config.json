@@ -1,0 +1,69 @@
+{
+    "extensions": {
+        "AI_Models": [".safetensors", ".bin", ".ckpt", ".pt"],
+        "Torrents": [".torrent"],
+        "Network_Configs": [".conf", ".ovpn", ".ini"],
+        "Adobe_Projects": [".prproj", ".aep", ".psd", ".psb", ".ai", ".sesx", ".epr"],
+        "Vector_Graphic": [".eps", ".svg", ".cdr", ".indd", ".idml"],
+        "Design_Fonts": [".ttf", ".otf", ".woff", ".woff2", ".eot"],
+        "3D_Models": [".obj", ".fbx", ".max", ".c4d", ".blend", ".stl", ".3ds", ".exr", ".hdr"],
+        "Photos_RAW": [".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".tiff", ".tif", ".heic"],
+        "Images_Web": [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico"],
+        "Video_Source": [".mp4", ".mov", ".mkv", ".avi", ".m4v", ".flv", ".webm", ".prores", ".mxf", ".srt", ".vtt"],
+        "Audio_Pro": [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".cue", ".flp", ".mid", ".midi", ".sf2"],
+        "Docs": [".txt", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".rtf", ".json", ".xml"],
+        "Archives": [".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".img"],
+        "Apps": [".exe", ".msi", ".cmd", ".vbs", ".bat"],
+        "CAD": [".dwg", ".dxf", ".step", ".stp", ".iges", ".igs"],
+        "Music_Projects": [".flp", ".als", ".logicx", ".cpr", ".sesx", ".band"],
+        "EBooks": [".epub", ".mobi", ".fb2", ".djvu", ".pdf"]
+    },
+    "folder_aliases": {
+        "Audio_Pro": ["Аудио", "Музыка", "Music", "Samples"],
+        "Adobe_Projects": ["Проекты", "Adobe", "Projects"],
+        "AI_Models": ["Модели", "Models", "LoRA"],
+        "Photos_RAW": ["Фото", "RAW", "Photos"],
+        "Images_Web": ["Изображения", "Картинки", "Images"],
+        "Video_Source": ["Видео", "Video", "Исходники"],
+        "Vector_Graphic": ["Вектор", "Vector"],
+        "Design_Fonts": ["Шрифты", "Fonts"],
+        "Torrents": ["Торренты"],
+        "Docs": ["Документы"],
+        "Archives": ["Архивы"],
+        "Apps": ["Программы"],
+        "CAD": ["Чертежи", "CAD", "DWG"],
+        "Music_Projects": ["Музыкальные проекты", "DAW", "FL Studio"],
+        "EBooks": ["Книги", "Books", "Электронные книги", "ePub"]
+    },
+    "date_sort_categories": ["Audio_Pro", "Video_Source", "Photos_RAW", "Images_Web"],
+    "name_patterns": {
+        "Images_Web": ["screenshot", "скриншот", "snip", "printscreen"],
+        "Docs": ["report", "отчет", "invoice", "счет", "договор", "contract", "акт"],
+        "EBooks": ["book", "книга", "ebook", "epub", "mobi", "fb2", "novel", "роман"]
+    },
+    "ai_classification": {
+        "enabled": true,
+        "use_content_signatures": true,
+        "use_semantic_patterns": true,
+        "use_date_patterns": true,
+        "custom_patterns": {
+            "Docs": [
+                {"patterns": ["договор", "contract", "соглашение"], "subfolder": "Договоры", "priority": 90},
+                {"patterns": ["invoice", "счет", "bill"], "subfolder": "Счета", "priority": 85},
+                {"patterns": ["акт", "act", "накладная"], "subfolder": "Акты", "priority": 80},
+                {"patterns": ["report", "отчет", "summary"], "subfolder": "Отчеты", "priority": 75}
+            ],
+            "Images_Web": [
+                {"patterns": ["screenshot", "скриншот", "snip"], "subfolder": "Скриншоты", "priority": 50}
+            ]
+        }
+    },
+    "monitoring": {
+        "use_watchdog": false,
+        "poll_interval_ms": 5000
+    },
+    "dedup": {
+        "sample_size_mb": 1,
+        "hash_algorithm": "sha256"
+    }
+}
