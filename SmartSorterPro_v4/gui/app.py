@@ -66,6 +66,8 @@ class SmartSorterApp(ctk.CTk):
         self.geometry("760x600")
         self.resizable(True, True)
         self.minsize(700, 500)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._closing = False
 
         # Состояния
         self.sorting_in_progress = False
@@ -276,41 +278,62 @@ class SmartSorterApp(ctk.CTk):
         )
         self.textbox_logs.grid(row=6, column=0, padx=20, pady=(0, 15), sticky="nsew")
 
-    def _setup_drag_drop(self):
-        """Настройка Drag & Drop для окна."""
+    def _on_close(self):
+        """Останавливает мониторинг и ждёт завершения фоновой сортировки."""
+        if self._closing:
+            return
+        self._closing = True
+        self.cancel_event.set()
         try:
-            self.drop_target_register(tk.DnD)
+            self.poll_monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки polling при закрытии")
+        try:
+            self.watchdog_monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки watchdog при закрытии")
+        handler = getattr(self, "log_handler", None)
+        if handler:
+            logger.removeHandler(handler)
+            handler.close()
+        self._finish_close_when_idle()
+
+    def _finish_close_when_idle(self):
+        """Не уничтожает Tcl root, пока мониторинговый callback ещё работает."""
+        if self.poll_monitor._lock.locked() or self.watchdog_monitor._lock.locked():
+            self.after(100, self._finish_close_when_idle)
+            return
+        self.destroy()
+
+    def _setup_drag_drop(self):
+        """Подключает нативный tkdnd, если необязательная библиотека доступна."""
+        try:
+            from tkinterdnd2 import DND_FILES, TkinterDnD
+
+            # CustomTkinter создаёт собственный Tk root, поэтому загружаем
+            # tkdnd в существующий Tcl interpreter, а не создаём второй root.
+            TkinterDnD._require(self)
+            self.drop_target_register(DND_FILES)
             self.dnd_bind("<<Drop>>", self._on_drop)
-        except (AttributeError, tk.TclError):
-            # tkinterdnd2 не установлен — используем системный DnD через Tk
-            try:
-                self.tk.eval(
-                    """
-                    proc dnd_handler {target x y} {
-                        set file [dnd_get_target $target]
-                        if {$file != ""} {
-                            set ::dnd_file $file
-                        }
-                    }
-                """
-                )
-            except Exception:
-                logger.debug("Drag & Drop не доступен (tkinterdnd2 не установлен)")
+            logger.info("Drag & Drop включён")
+        except (ImportError, RuntimeError, tk.TclError, AttributeError) as exc:
+            logger.info("Drag & Drop недоступен; используйте кнопку «Обзор»: %s", exc)
 
     def _on_drop(self, event):
-        """Обработчик Drag & Drop события."""
+        """Принимает одну папку из системного списка путей Tcl."""
         try:
-            folder_path = event.data.strip()
-            # Очищаем от фигурных скобок (Windows)
-            folder_path = folder_path.strip("{}")
-            if os.path.isdir(folder_path):
-                self.entry_path.delete(0, tk.END)
-                self.entry_path.insert(0, folder_path)
-                logger.info("Папка перетащена: %s", folder_path)
-            else:
-                logger.warning("Перетащенный путь не является папкой: %s", folder_path)
-        except Exception as e:
-            logger.error("Ошибка Drag & Drop: %s", e)
+            dropped_paths = self.tk.splitlist(event.data)
+            if len(dropped_paths) != 1 or not os.path.isdir(dropped_paths[0]):
+                logger.warning("Перетащите в окно одну существующую папку")
+                return
+            folder_path = os.path.abspath(dropped_paths[0])
+            self.entry_path.configure(state="normal")
+            self.entry_path.delete(0, tk.END)
+            self.entry_path.insert(0, folder_path)
+            save_last_directory(folder_path)
+            logger.info("Папка перетащена: %s", folder_path)
+        except (tk.TclError, OSError, TypeError) as exc:
+            logger.error("Ошибка Drag & Drop: %s", exc)
 
     def _setup_logging(self):
         """Подключает логгер к GUI."""
@@ -606,6 +629,11 @@ class SmartSorterApp(ctk.CTk):
     def _auto_sort_callback(self, path: str):
         """Callback для авто-слежения. Запускает сортировку без UI."""
         try:
-            sort_directory(path, silent=True, dry_run=False)
+            sort_directory(
+                path,
+                silent=True,
+                dry_run=False,
+                cancel_flag=self.cancel_event,
+            )
         except Exception as e:
             logger.error("Ошибка в авто-слежении: %s", e)

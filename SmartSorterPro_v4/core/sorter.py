@@ -221,10 +221,14 @@ def sort_directory(
     prefix = "[АНАЛИЗ] " if dry_run else ""
     if protect_projects:
         # Проверяем выбранную папку и родителей: вложенная папка тоже часть проекта.
-        candidate = os.path.abspath(directory_path)
+        # Resolve the selected directory before walking parents. A symlink may
+        # point into a project whose real ancestors are outside the lexical path.
+        resolved_directory = os.path.realpath(directory_path)
+        candidate = resolved_directory
+        selected_resolved = resolved_directory
         while candidate:
-            marker = selected_marker if candidate == os.path.abspath(directory_path) else None
-            if marker is None and candidate != os.path.abspath(directory_path):
+            marker = selected_marker if candidate == selected_resolved else None
+            if marker is None and candidate != selected_resolved:
                 try:
                     marker, _, _ = _scan_project_directory(candidate)
                 except OSError:

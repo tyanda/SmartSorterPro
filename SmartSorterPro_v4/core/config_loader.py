@@ -90,10 +90,17 @@ def _deep_merge(base: dict, override: dict) -> dict:
     """Рекурсивно объединяет конфигурацию с сохранением вложенных дефолтов."""
     merged = deepcopy(base)
     for key, value in override.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
+        if key not in merged:
             merged[key] = value
+        elif isinstance(merged[key], dict):
+            if isinstance(value, dict):
+                merged[key] = _deep_merge(merged[key], value)
+            else:
+                logger.warning("Некорректный тип config.%s; используются значения по умолчанию", key)
+        elif type(value) is type(merged[key]):
+            merged[key] = value
+        else:
+            logger.warning("Некорректный тип config.%s; используются значения по умолчанию", key)
     return merged
 
 
