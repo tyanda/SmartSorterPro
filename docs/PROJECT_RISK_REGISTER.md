@@ -35,6 +35,6 @@
 
 ## Обновление статуса — 2026-12-07
 
-- **AUD-002 (P1):** исправление внесено в `fix/gui-lifecycle-stage1`. Close теперь ожидает `sorting_lock`, а completion callbacks не обращаются к UI после начала закрытия. Добавлены regression tests. Статус: **IMPLEMENTED — CI pending**. Не считать окончательно закрытым до зелёного CI и финального diff review.
+- **AUD-002 (P1):** исправление внесено в `fix/gui-lifecycle-stage1`. Close теперь ожидает `sorting_lock`, а completion callbacks не обращаются к UI после начала закрытия. Добавлены regression tests. Статус: **IMPLEMENTED — CI FAIL (2 test-fixture failures); correction pushed, rerun pending**. Не считать окончательно закрытым до зелёного CI и финального diff review.
 - **AUD-001 (P0):** OPEN. Не устранён; остаётся первым критическим риском для безопасной эксплуатации.
 - Остальные риски AUD-003…AUD-014: OPEN / требуют выполнения соответствующих этапов.
