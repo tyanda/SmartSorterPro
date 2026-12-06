@@ -66,6 +66,8 @@ class SmartSorterApp(ctk.CTk):
         self.geometry("760x600")
         self.resizable(True, True)
         self.minsize(700, 500)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._closing = False
 
         # Состояния
         self.sorting_in_progress = False
