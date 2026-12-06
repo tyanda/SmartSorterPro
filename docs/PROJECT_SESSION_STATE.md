@@ -12,9 +12,17 @@
 - Созданы обязательные постоянные документы состояния, истории и тестов.
 
 ## 2. Текущий этап
-Этап 1 — GUI lifecycle. Исследование кода выполнено; исправление ещё не внесено.
+Этап 1 — GUI lifecycle hardening. Реализация и регрессионные тесты внесены; ожидается Windows CI.
 
-## 3. Исследованные файлы
+## 3. Изменённые файлы
+- `SmartSorterPro_v4/gui/app.py`
+- `SmartSorterPro_v4/tests/test_gui_lifecycle.py`
+- `docs/PROJECT_HEALTH.md`
+- `docs/PROJECT_CHANGELOG.md`
+- `docs/PROJECT_TEST_REPORT.md`
+- `docs/PROJECT_SESSION_STATE.md`
+
+## 4. Исследованные файлы
 - `SmartSorterPro_v4/gui/app.py`
 - `SmartSorterPro_v4/tests/` (список тестов)
 - `docs/PROJECT_HEALTH_AUDIT.md`
@@ -23,32 +31,32 @@
 - `docs/PROJECT_MODULE_SCORECARD.md`
 - `docs/PLAN_PERSONAL_EDITION_4_2.md`
 
-## 4. Подтверждённые факты GUI
+## 5. Подтверждённые факты GUI
 - `_on_close` останавливает PollMonitor и WatchdogMonitor, устанавливает cancellation event.
 - `_finish_close_when_idle` ждёт только locks мониторинга, но не `sorting_lock`.
 - Ручные sort и Undo запускаются daemon threads.
 - Sort/Undo completion callbacks освобождают общий `sorting_lock`.
 - Следовательно, закрытие окна может завершить Tcl root до окончания ручной файловой операции. Это AUD-002.
 
-## 5. Тесты
+## 6. Тесты
 - CI #66: PASS для исходного HEAD `4281f1c`.
 - Локальные тесты: не запускались.
-- Новые GUI lifecycle tests: ещё не созданы.
+- Созданы 4 regression tests в `test_gui_lifecycle.py`; результат ожидает CI.
 
-## 6. Оставшиеся проблемы
+## 7. Оставшиеся проблемы
 - AUD-001 P0 path traversal в Sorter.
 - AUD-002 P1 GUI close lifecycle.
 - AUD-003/004 P1 Undo recovery ambiguity / TOCTOU.
 - Остальные риски см. `PROJECT_RISK_REGISTER.md`.
 
-## 7. Что нельзя менять без отдельного исследования
+## 8. Что нельзя менять без отдельного исследования
 - Не переписывать архитектуру сортировщика и Undo.
 - Не менять семантику перемещения файлов или формат журнала в рамках GUI этапа.
 - Не менять `main`, PR #3 или `main` branch без отдельной необходимости/согласования.
 - Не изменять локальные папки `E:\\sort` и `E:\\SmartSorterPro-GitHub`.
 
-## 8. Следующая задача
-Усилить закрытие GUI: дождаться освобождения `sorting_lock` наряду с monitor locks; при `_closing` completion callbacks должны освободить lock и завершиться без показа модальных окон/обновления уничтожаемого UI. Добавить узкие регрессионные тесты.
+## 9. Следующая задача
+Дождаться CI на ветке `fix/gui-lifecycle-stage1`; при успехе выполнить анализ diff и обновить статус AUD-002. Ручной desktop smoke test отметить как непроверенный, если интерактивная Windows-среда недоступна.
 
-## 9. Точная точка продолжения
-Открыть `SmartSorterPro_v4/gui/app.py` методы `_finish_close_when_idle`, `_sorting_done`, `_undo_done`; реализовать и протестировать закрытие во время manual sort/Undo. После тестов обновить все шесть обязательных документов, запустить Windows CI и записать точный SHA/run URL. Не переходить к Sorter до завершения GUI этапа.
+## 10. Точная точка продолжения
+Проверить последний commit ветки `fix/gui-lifecycle-stage1` и связанный GitHub Actions run. Если CI прошёл, обновить PROJECT_HEALTH, ROADMAP, CHANGELOG, TEST_REPORT, SESSION_STATE и RISK_REGISTER; выполнить финальную проверку diff. Не переходить к Sorter до закрытия GUI этапа.
