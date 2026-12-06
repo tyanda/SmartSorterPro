@@ -1,114 +1,83 @@
-"""
-Мониторинг директории через polling с защитой от гонок.
+"""Мониторинг директории через polling с корректной отменой Tkinter after-job."""
 
-Использует threading.Lock() с blocking=False для предотвращения
-запуска нескольких потоков сортировки одновременно.
-"""
-
-import threading
 import logging
+import threading
 from typing import Callable, Optional
 
 logger = logging.getLogger("SmartSorterPro")
 
 
 class PollMonitor:
-    """
-    Мониторинг директории через периодическую проверку (polling).
-
-    Безопасен для многопоточного использования — использует Lock
-    для предотвращения гонок, когда сортировка занимает больше времени,
-    чем интервал опроса.
-    """
+    """Периодический мониторинг без параллельных запусков сортировки."""
 
     def __init__(self, sort_callback: Callable[[str], None]):
-        """
-        Args:
-            sort_callback: Функция, вызываемая для сортировки.
-                           Принимает путь к директории.
-        """
         self._sort_callback = sort_callback
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._is_monitoring = False
         self._monitor_job: Optional[str] = None
-        self._after_func: Optional[Callable] = None  # Функция для планирования (self.after из tkinter)
+        self._after_func: Optional[Callable] = None
+        self._after_cancel_func: Optional[Callable] = None
+        self._path = ""
+        self._interval_ms = 5000
 
-    def set_scheduler(self, after_func: Callable):
-        """
-        Устанавливает функцию планировщика (например, root.after из tkinter).
-
-        Args:
-            after_func: Функция, принимающая (ms, callback)
-        """
+    def set_scheduler(self, after_func: Callable, after_cancel_func: Optional[Callable] = None):
+        """Устанавливает root.after и root.after_cancel."""
         self._after_func = after_func
+        owner = getattr(after_func, "__self__", None)
+        self._after_cancel_func = after_cancel_func or getattr(owner, "after_cancel", None)
 
     @property
     def is_monitoring(self) -> bool:
-        return self._is_monitoring
+        with self._state_lock:
+            return self._is_monitoring
 
     def start(self, path: str, interval_ms: int = 5000):
-        """
-        Запускает мониторинг директории.
-
-        Args:
-            path: Путь к директории для отслеживания
-            interval_ms: Интервал проверки в миллисекундах
-        """
-        self._is_monitoring = True
-        self._path = path
-        self._interval_ms = interval_ms
-        logger.info(
-            "Запущено автоматическое слежение за папкой: %s (интервал: %d мс)",
-            path,
-            interval_ms,
-        )
+        if not path:
+            raise ValueError("Путь мониторинга не должен быть пустым")
+        with self._state_lock:
+            if self._is_monitoring:
+                logger.warning("Polling мониторинг уже запущен")
+                return
+            self._is_monitoring = True
+            self._path = path
+            self._interval_ms = max(250, int(interval_ms))
+        logger.info("Запущено слежение за папкой: %s (интервал: %d мс)", path, self._interval_ms)
         self._run_loop()
 
     def stop(self):
-        """Останавливает мониторинг."""
-        self._is_monitoring = False
-        if self._monitor_job and self._after_func:
-            try:
-                self._after_func(0, lambda: None)  # Отменяем через tkinter
-            except Exception:
-                pass
+        with self._state_lock:
+            self._is_monitoring = False
+            job = self._monitor_job
             self._monitor_job = None
+        if job and self._after_cancel_func:
+            try:
+                self._after_cancel_func(job)
+            except Exception as exc:
+                logger.debug("Не удалось отменить polling callback: %s", exc)
         logger.info("Автоматическое слежение остановлено.")
 
     def _run_loop(self):
-        """Внутренний цикл мониторинга."""
-        if not self._is_monitoring:
+        if not self.is_monitoring:
             return
-
-        # Запускаем сортировку в фоновом потоке
-        thread = threading.Thread(
-            target=self._try_sort,
-            args=(self._path,),
-            daemon=True,
-        )
+        thread = threading.Thread(target=self._try_sort, args=(self._path,), daemon=True)
         thread.start()
-
-        # Планируем следующую проверку
-        if self._after_func:
-            self._monitor_job = self._after_func(
-                self._interval_ms,
-                self._run_loop,
-            )
+        if self._after_func and self.is_monitoring:
+            job = self._after_func(self._interval_ms, self._run_loop)
+            with self._state_lock:
+                if self._is_monitoring:
+                    self._monitor_job = job
+                elif job and self._after_cancel_func:
+                    self._after_cancel_func(job)
 
     def _try_sort(self, path: str):
-        """
-        Пытается запустить сортировку с блокировкой.
-
-        Если сортировка уже выполняется (lock занят) — пропускает.
-        """
         if not self._lock.acquire(blocking=False):
-            logger.debug("Авто-слежение: сортировка уже выполняется, пропускаем")
+            logger.debug("Polling: сортировка уже выполняется, текущий цикл пропущен")
             return
-
         try:
-            logger.debug("Авто-слежение: запуск сортировки для %s", path)
-            self._sort_callback(path)
-        except Exception as e:
-            logger.error("Ошибка в цикле авто-слежения: %s", e)
+            if self.is_monitoring:
+                self._sort_callback(path)
+        except Exception as exc:
+            logger.exception("Ошибка polling мониторинга: %s", exc)
         finally:
             self._lock.release()
