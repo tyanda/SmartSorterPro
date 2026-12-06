@@ -207,3 +207,29 @@ def test_undo_rechecks_symlink_after_initial_validation(tmp_path, monkeypatch):
     assert payload.read_text(encoding="utf-8") == "must stay outside"
     assert destination.read_text(encoding="utf-8") == "sorted copy"
     assert log.exists()
+
+
+def test_undo_filesystem_failure_preserves_destination_and_recovery_journal(
+    tmp_path, monkeypatch
+):
+    root = tmp_path
+    destination = root / "Sorted" / "payload.txt"
+    destination.parent.mkdir()
+    destination.write_text("recover me", encoding="utf-8")
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({
+        "moves": [["payload.txt", "Sorted/payload.txt"]],
+        "failed": [],
+    }), encoding="utf-8")
+
+    def fail_move(_src, _dest):
+        raise PermissionError("simulated filesystem denial")
+
+    monkeypatch.setattr(undo, "move_file", fail_move)
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert destination.read_text(encoding="utf-8") == "recover me"
+    journal = json.loads(log.read_text(encoding="utf-8"))
+    assert journal["moves"] == [["payload.txt", "Sorted/payload.txt"]]
+    assert journal["failed"][0]["src"] == "payload.txt"
+    assert "simulated filesystem denial" in journal["failed"][0]["error"]
