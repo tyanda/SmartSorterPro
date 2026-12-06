@@ -114,7 +114,9 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
                     moves.remove([src, dest])
                     log_data["moves"], log_data["failed"] = moves, failures
                     write_sort_log(log_path, log_data, allow_existing=True)
-                    undone_count += 1
+                    # The move never happened (e.g. cancellation or crash before
+                    # this entry). Remove the stale planned record, but do not
+                    # report it as a file restored by Undo.
                     continue
                 raise FileNotFoundError(f"Файл назначения отсутствует: {abs_dest}")
             if os.path.lexists(abs_src):
