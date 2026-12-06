@@ -1,180 +1,66 @@
 <#
 .SYNOPSIS
-    SmartSorterPro build script.
-    Builds .exe via PyInstaller, then creates installer via Inno Setup.
+    Builds the SmartSorterPro v4 application and optional Inno Setup installer.
 #>
-
 param(
     [switch]$SkipInstaller,
     [switch]$SkipClean,
-    [string]$IsccPath = ""  # Путь к iscc.exe, если не найден автоматически
+    [string]$IsccPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ProjectRoot
+$V4Root = Join-Path $ProjectRoot "SmartSorterPro_v4"
+$SpecFile = Join-Path $V4Root "SmartSorterPro_v4.spec"
+$DistDir = Join-Path $ProjectRoot "dist"
+$BuildDir = Join-Path $ProjectRoot "build"
+$ExePath = Join-Path $DistDir "SmartSorterPro.exe"
 
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  SmartSorterPro - Build" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host ""
+if (-not (Test-Path $SpecFile)) { throw "v4 PyInstaller spec not found: $SpecFile" }
+if (-not (Test-Path (Join-Path $V4Root "main.py"))) { throw "v4 entry point not found." }
 
-# 1. Clean old folders
 if (-not $SkipClean) {
-    Write-Host "[1/4] Cleaning build/ and dist/ folders..." -ForegroundColor Yellow
-
-    $foldersToRemove = @("build", "dist", "Output")
-    foreach ($folder in $foldersToRemove) {
-        $path = Join-Path $ProjectRoot $folder
-        if (Test-Path $path) {
-            Remove-Item -Path $path -Recurse -Force
-            Write-Host "  + Removed: $folder" -ForegroundColor Green
-        } else {
-            Write-Host "  - Not found: $folder" -ForegroundColor Gray
-        }
+    foreach ($folder in @($BuildDir, $DistDir, (Join-Path $ProjectRoot "Output"))) {
+        if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
     }
-} else {
-    Write-Host "[1/4] Clean skipped (--SkipClean)" -ForegroundColor Gray
 }
 
-Write-Host ""
-
-# 2. Build .exe via PyInstaller
-Write-Host "[2/4] Building .exe via PyInstaller..." -ForegroundColor Yellow
-
-$specFile = Join-Path $ProjectRoot "SmartSorterPro.spec"
-if (-not (Test-Path $specFile)) {
-    Write-Host "  ERROR: $specFile not found!" -ForegroundColor Red
-    exit 1
-}
-
+Write-Host "[1/3] Building SmartSorterPro v4..." -ForegroundColor Cyan
+Push-Location $V4Root
 try {
-    pyinstaller $specFile --noconfirm
-    Write-Host "  + PyInstaller done" -ForegroundColor Green
-} catch {
-    Write-Host "  ERROR: PyInstaller failed: $_" -ForegroundColor Red
-    exit 1
+    & pyinstaller $SpecFile --noconfirm --clean --distpath $DistDir --workpath $BuildDir
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
+}
+finally { Pop-Location }
+
+if (-not (Test-Path $ExePath)) { throw "Expected v4 executable was not created: $ExePath" }
+$sizeMB = [math]::Round((Get-Item -LiteralPath $ExePath).Length / 1MB, 2)
+Write-Host "Created $ExePath ($sizeMB MB)" -ForegroundColor Green
+
+if ($SkipInstaller) {
+    Write-Host "Installer skipped by request." -ForegroundColor Yellow
+    exit 0
 }
 
-Write-Host ""
-
-# 3. Verify .exe exists
-Write-Host "[3/4] Verifying build result..." -ForegroundColor Yellow
-
-$exePath = Join-Path $ProjectRoot "dist" "SmartSorterPro.exe"
-if (Test-Path $exePath) {
-    $exeSize = (Get-Item $exePath).Length
-    $sizeMB = [math]::Round($exeSize / 1MB, 2)
-    Write-Host "  + .exe created: $exePath" -ForegroundColor Green
-    Write-Host "  + Size: $sizeMB MB" -ForegroundColor Green
-} else {
-    Write-Host "  ERROR: .exe not found at $exePath" -ForegroundColor Red
-    exit 1
+Write-Host "[2/3] Locating Inno Setup..." -ForegroundColor Cyan
+if (-not $IsccPath) {
+    $command = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($command) { $IsccPath = $command.Source }
+}
+if (-not $IsccPath) {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    $IsccPath = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $IsccPath) {
+    Write-Warning "Inno Setup not found. EXE is ready in dist\SmartSorterPro.exe."
+    exit 0
 }
 
-Write-Host ""
-
-# 4. Build installer via Inno Setup
-if (-not $SkipInstaller) {
-    Write-Host "[4/4] Building installer via Inno Setup..." -ForegroundColor Yellow
-
-    $issFile = Join-Path $ProjectRoot "installer.iss"
-    if (-not (Test-Path $issFile)) {
-        Write-Host "  ERROR: $issFile not found!" -ForegroundColor Red
-        exit 1
-    }
-
-    $isccFound = $false
-
-    # 1. Если путь указан в параметре -IsccPath
-    if ($IsccPath -and (Test-Path $IsccPath)) {
-        $isccFound = $true
-        try {
-            & $IsccPath $issFile
-            Write-Host "  + Inno Setup done" -ForegroundColor Green
-        } catch {
-            Write-Host "  ERROR: Inno Setup failed: $_" -ForegroundColor Red
-            exit 1
-        }
-    }
-
-    # 2. Ищем через where (если в PATH)
-    if (-not $isccFound) {
-        $whereResult = where.exe iscc 2>$null
-        if ($whereResult) {
-            $isccFound = $true
-            try {
-                & $whereResult $issFile
-                Write-Host "  + Inno Setup done" -ForegroundColor Green
-            } catch {
-                Write-Host "  ERROR: Inno Setup failed: $_" -ForegroundColor Red
-                exit 1
-            }
-        }
-    }
-
-    # 3. Ищем в стандартных путях
-    if (-not $isccFound) {
-        $isccPaths = @(
-            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "${env:ProgramFiles}\Inno Setup 5\ISCC.exe",
-            "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe",
-            "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
-            "${env:LOCALAPPDATA}\Programs\Inno Setup 5\ISCC.exe"
-        )
-
-        foreach ($path in $isccPaths) {
-            if (Test-Path $path) {
-                $isccFound = $true
-                try {
-                    & $path $issFile
-                    Write-Host "  + Inno Setup done" -ForegroundColor Green
-                } catch {
-                    Write-Host "  ERROR: Inno Setup failed: $_" -ForegroundColor Red
-                    exit 1
-                }
-                break
-            }
-        }
-    }
-
-    if (-not $isccFound) {
-        Write-Host "  WARNING: Inno Setup not found. Installer not created." -ForegroundColor Yellow
-        Write-Host "  Download: https://jrsoftware.org/isdl.php" -ForegroundColor Yellow
-        Write-Host "  .exe is in dist/ folder" -ForegroundColor Yellow
-    } else {
-        $outputDir = Join-Path $ProjectRoot "Output"
-        if (Test-Path $outputDir) {
-            $setupFiles = Get-ChildItem -Path $outputDir -Filter "*.exe"
-            foreach ($file in $setupFiles) {
-                $sizeMB = [math]::Round($file.Length / 1MB, 2)
-                Write-Host "  + Installer: $($file.Name) ($sizeMB MB)" -ForegroundColor Green
-            }
-        }
-    }
-} else {
-    Write-Host "[4/4] Installer build skipped (--SkipInstaller)" -ForegroundColor Gray
-}
-
-Write-Host ""
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Build complete!" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
-
-$exePath = Join-Path $ProjectRoot "dist" "SmartSorterPro.exe"
-if (Test-Path $exePath) {
-    $exeSize = (Get-Item $exePath).Length
-    $sizeMB = [math]::Round($exeSize / 1MB, 2)
-    Write-Host ""
-    Write-Host "  .exe: dist\SmartSorterPro.exe ($sizeMB MB)" -ForegroundColor White
-}
-
-$outputDir = Join-Path $ProjectRoot "Output"
-if (Test-Path $outputDir) {
-    $setupFiles = Get-ChildItem -Path $outputDir -Filter "*.exe"
-    foreach ($file in $setupFiles) {
-        $sizeMB = [math]::Round($file.Length / 1MB, 2)
-        Write-Host "  Installer: Output\$($file.Name) ($sizeMB MB)" -ForegroundColor White
-    }
-}
+Write-Host "[3/3] Building installer..." -ForegroundColor Cyan
+& $IsccPath (Join-Path $ProjectRoot "installer.iss")
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+Write-Host "Build completed successfully." -ForegroundColor Green
