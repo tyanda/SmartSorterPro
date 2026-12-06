@@ -34,7 +34,7 @@ Remove-Item Env:\PYTHONPATH
 uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSorterPro_v4\tests\test_project_protection.py -q
 ```
 
-Последний результат, сообщённый при локальной проверке перед обновлением документации: **29 passed**. Это не означает, что настроен GitHub Actions: workflow CI в репозитории отсутствует.
+GitHub Actions workflow `.github/workflows/windows-tests.yml` выполняет компиляцию модулей и полный набор тестов v4 на Windows. Также workflow собирает EXE и установщик через PyInstaller и Inno Setup. Ручная проверка GUI и сценариев установки на чистой пользовательской Windows-машине остаётся отдельным этапом.
 
 ## Проверка синтаксиса и diff
 
