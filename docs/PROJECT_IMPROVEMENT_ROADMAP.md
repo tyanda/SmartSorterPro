@@ -44,7 +44,7 @@
 - [x] Учитывать `sorting_lock` при закрытии окна.
 - [x] Не обновлять UI и не показывать модальные окна из completion callbacks после начала закрытия.
 - [x] Добавить регрессионные тесты для sort/Undo и monitor locks.
-- [~] Дождаться Windows CI и выполнить финальный review diff.
+- [~] Исправить test fixture после CI #73 (62 passed, 2 failed); повторный CI и финальный review diff ожидаются.
 - [ ] Выполнить ручной Windows GUI smoke test закрытия во время sort/Undo.
 
 ## P2 — конфигурация, классификатор, мониторинг
