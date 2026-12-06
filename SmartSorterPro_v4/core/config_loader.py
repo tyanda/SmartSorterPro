@@ -133,7 +133,7 @@ def get_config() -> dict:
         _config_cache = merged
         logger.info("Конфигурация загружена из config.json")
         return _config_cache
-    except (json.JSONDecodeError, OSError) as e:
+    except (json.JSONDecodeError, OSError, ValueError, TypeError) as e:
         logger.error("Ошибка загрузки config.json: %s. Используются настройки по умолчанию.", e)
         _config_cache = deepcopy(DEFAULT_CONFIG)
         return _config_cache
@@ -192,37 +192,41 @@ def save_config(config: dict) -> bool:
 
 
 def load_user_settings() -> dict:
-    """
-    Загружает пользовательские настройки из ~/.smartsorter_config.json.
-
-    Returns:
-        dict с настройками или пустой словарь
-    """
+    """Загружает пользовательские настройки; повреждённый файл не ломает запуск."""
     try:
         if USER_CONFIG_PATH.exists():
-            return json.loads(USER_CONFIG_PATH.read_text("utf-8"))
-    except Exception:
-        pass
+            data = json.loads(USER_CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+            logger.warning("user_settings.json должен содержать JSON-объект")
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        logger.warning("Не удалось загрузить пользовательские настройки: %s", exc)
     return {}
 
 
 def save_user_settings(data: dict) -> bool:
-    """
-    Сохраняет пользовательские настройки в ~/.smartsorter_config.json.
-
-    Args:
-        data: Словарь с настройками
-
-    Returns:
-        True если сохранение успешно
-    """
+    """Атомарно сохраняет пользовательские настройки через временный файл."""
+    temp_path = None
     try:
+        if not isinstance(data, dict):
+            raise TypeError("Пользовательские настройки должны быть словарём")
         USER_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        USER_CONFIG_PATH.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        fd, temp_path = tempfile.mkstemp(
+            prefix=".user_settings.", suffix=".tmp", dir=str(USER_CONFIG_PATH.parent)
         )
-        return True
-    except Exception:
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_path, USER_CONFIG_PATH)
+            temp_path = None
+            return True
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
+    except (OSError, TypeError, ValueError) as exc:
+        logger.error("Ошибка сохранения пользовательских настроек: %s", exc)
         return False
 
 
