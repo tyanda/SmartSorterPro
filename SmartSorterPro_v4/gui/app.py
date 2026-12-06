@@ -299,8 +299,12 @@ class SmartSorterApp(ctk.CTk):
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
-        """Не уничтожает Tcl root, пока мониторинговый callback ещё работает."""
-        if self.poll_monitor._lock.locked() or self.watchdog_monitor._lock.locked():
+        """Не уничтожает Tcl root, пока файловые операции и мониторинг активны."""
+        if (
+            self.sorting_lock.locked()
+            or self.poll_monitor._lock.locked()
+            or self.watchdog_monitor._lock.locked()
+        ):
             self.after(100, self._finish_close_when_idle)
             return
         self.destroy()
@@ -478,6 +482,8 @@ class SmartSorterApp(ctk.CTk):
     def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
         """Обработчик завершения сортировки."""
         self._release_sort_lock()
+        if self._closing:
+            return
         self.progress_bar.set(1.0)
         self.set_gui_state("normal")
 
@@ -555,6 +561,8 @@ class SmartSorterApp(ctk.CTk):
     def _undo_done(self, undone: int, errors: int):
         """Обработчик завершения отката."""
         self._release_sort_lock()
+        if self._closing:
+            return
         self.progress_bar.stop()
         self.progress_bar.set(0.0)
         self.set_gui_state("normal")
