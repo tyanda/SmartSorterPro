@@ -36,3 +36,13 @@
 - completion callback Undo при закрытии освобождает lock без обращения к UI.
 
 **Статус:** код и тесты добавлены; запуск Windows CI для новой ветки ожидается. PASS пока не присваивается.
+
+
+## CI #73 — 2026-12-07 — FAIL
+
+- Commit: `4d546fae48a00f53d23ae0036a54ab6bd964bd94`.
+- Python compile: PASS.
+- Pytest: **62 passed, 2 failed**.
+- Both failures were in the new GUI lifecycle tests: the test double scheduled `self._finish_close_when_idle` without binding that method on its `SimpleNamespace`. The production code path reached the expected reschedule branch; the test fixture was incomplete.
+- Build/installer steps were skipped because pytest failed.
+- Corrective test-fixture commit: `4da1722033b015a88cbca1d75f923834d10656ac`. A new CI run is required; no passing result is claimed yet.
