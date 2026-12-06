@@ -1,116 +1,97 @@
-"""
-Мониторинг директории через watchdog (реакция на реальные события ФС).
-
-Использует Observer + FileSystemEventHandler из библиотеки watchdog
-для мгновенной реакции на создание/изменение файлов.
-
-Зависимость: pip install watchdog
-"""
+"""Мониторинг файловой системы через watchdog (необязательная зависимость)."""
 
 import logging
 import os
 import threading
-from typing import Callable, Optional
+from typing import Callable
 
 logger = logging.getLogger("SmartSorterPro")
 
-# Попытка импорта watchdog
 try:
     from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
-
     WATCHDOG_AVAILABLE = True
 except ImportError:
+    Observer = None
     WATCHDOG_AVAILABLE = False
-    logger.warning(
-        "watchdog не установлен. Используйте 'pip install watchdog' "
-        "для реактивного мониторинга."
-    )
+
+    class FileSystemEventHandler:
+        """Fallback base class, позволяющий импортировать модуль без watchdog."""
+        pass
+
+    logger.warning("watchdog не установлен; реактивный мониторинг недоступен.")
 
 
 class SortEventHandler(FileSystemEventHandler):
-    """
-    Обработчик событий файловой системы для watchdog.
-
-    Запускает сортировку при создании или изменении файлов.
-    """
+    """Debounce событий файловой системы с безопасной остановкой таймеров."""
 
     def __init__(self, sort_callback: Callable[[str], None], lock: threading.Lock):
-        """
-        Args:
-            sort_callback: Функция сортировки, принимающая путь к директории
-            lock: Блокировка для предотвращения гонок
-        """
         super().__init__()
         self._sort_callback = sort_callback
         self._lock = lock
         self._debounce_timers: dict[str, threading.Timer] = {}
+        self._timers_lock = threading.Lock()
+        self._stopped = False
 
     def on_created(self, event):
-        """Вызывается при создании файла."""
         if not event.is_directory:
             self._debounce_and_sort(event.src_path)
 
     def on_modified(self, event):
-        """Вызывается при изменении файла."""
         if not event.is_directory:
             self._debounce_and_sort(event.src_path)
 
     def _debounce_and_sort(self, src_path: str):
-        """
-        Debounce-механизм: ждём 1 секунду после последнего события,
-        затем запускаем сортировку.
-
-        Предотвращает множественные запуски при массовом копировании.
-        """
-        # Отменяем предыдущий таймер для этого пути
-        if src_path in self._debounce_timers:
-            self._debounce_timers[src_path].cancel()
-
-        # Создаём новый таймер
-        timer = threading.Timer(1.0, self._try_sort, args=[src_path])
-        timer.daemon = True
-        self._debounce_timers[src_path] = timer
-        timer.start()
+        with self._timers_lock:
+            if self._stopped:
+                return
+            previous = self._debounce_timers.pop(src_path, None)
+            if previous:
+                previous.cancel()
+            timer = threading.Timer(1.0, self._try_sort, args=[src_path])
+            timer.daemon = True
+            self._debounce_timers[src_path] = timer
+            timer.start()
 
     def _try_sort(self, src_path: str):
-        """Пытается запустить сортировку с блокировкой."""
-        # Очищаем таймер
-        self._debounce_timers.pop(src_path, None)
-
+        with self._timers_lock:
+            self._debounce_timers.pop(src_path, None)
+            if self._stopped:
+                return
         if not self._lock.acquire(blocking=False):
-            logger.debug("Watchdog: сортировка уже выполняется, пропускаем")
+            logger.debug("Watchdog: сортировка занята; повтор события запланирован")
+            with self._timers_lock:
+                if not self._stopped:
+                    retry = threading.Timer(1.0, self._try_sort, args=[src_path])
+                    retry.daemon = True
+                    self._debounce_timers[src_path] = retry
+                    retry.start()
             return
-
         try:
-            directory = (
-                src_path if os.path.isdir(src_path) else os.path.dirname(src_path)
-            )
-            logger.debug("Watchdog: запуск сортировки для %s", directory)
+            directory = src_path if os.path.isdir(src_path) else os.path.dirname(src_path)
             self._sort_callback(directory)
-        except Exception as e:
-            logger.error("Ошибка в watchdog: %s", e)
+        except Exception:
+            logger.exception("Ошибка сортировки из watchdog")
         finally:
             self._lock.release()
 
+    def stop(self):
+        with self._timers_lock:
+            self._stopped = True
+            timers = list(self._debounce_timers.values())
+            self._debounce_timers.clear()
+        for timer in timers:
+            timer.cancel()
+
 
 class WatchdogMonitor:
-    """
-    Мониторинг директории через watchdog Observer.
-
-    Реагирует на реальные события файловой системы (создание, изменение).
-    Требует установки: pip install watchdog
-    """
+    """Обёртка Observer; безопасно работает при отсутствии watchdog."""
 
     def __init__(self, sort_callback: Callable[[str], None]):
-        """
-        Args:
-            sort_callback: Функция, вызываемая для сортировки.
-                           Принимает путь к директории.
-        """
         self._sort_callback = sort_callback
         self._lock = threading.Lock()
         self._observer = None
+        self._event_handler = None
         self._is_monitoring = False
 
     @property
@@ -119,46 +100,43 @@ class WatchdogMonitor:
 
     @property
     def is_available(self) -> bool:
-        """Проверяет, доступен ли watchdog."""
         return WATCHDOG_AVAILABLE
 
     def start(self, path: str):
-        """
-        Запускает watchdog мониторинг директории.
-
-        Args:
-            path: Путь к директории для отслеживания
-        """
         if not WATCHDOG_AVAILABLE:
-            logger.error(
-                "watchdog не установлен. Невозможно запустить реактивный мониторинг."
-            )
+            logger.error("watchdog не установлен; выберите polling мониторинг.")
             return
-
         if self._observer is not None:
-            logger.warning("Watchdog уже запущен для %s", path)
+            logger.warning("Watchdog уже запущен")
             return
-
+        if not os.path.isdir(path):
+            raise NotADirectoryError(path)
+        handler = SortEventHandler(self._sort_callback, self._lock)
+        observer = Observer()
+        observer.schedule(handler, path, recursive=False)
+        try:
+            observer.start()
+        except Exception:
+            handler.stop()
+            raise
+        self._event_handler = handler
+        self._observer = observer
         self._is_monitoring = True
-        self._path = path
-
-        event_handler = SortEventHandler(self._sort_callback, self._lock)
-        self._observer = Observer()
-        self._observer.schedule(event_handler, path, recursive=False)
-        self._observer.start()
-
-        logger.info(
-            "Watchdog мониторинг запущен для папки: %s", path
-        )
+        logger.info("Watchdog мониторинг запущен: %s", path)
 
     def stop(self):
-        """Останавливает watchdog мониторинг."""
         self._is_monitoring = False
-        if self._observer:
+        handler, observer = self._event_handler, self._observer
+        self._event_handler = None
+        self._observer = None
+        if handler:
+            handler.stop()
+        if observer:
             try:
-                self._observer.stop()
-                self._observer.join(timeout=2)
-            except Exception as e:
-                logger.error("Ошибка при остановке watchdog: %s", e)
-            self._observer = None
-            logger.info("Watchdog мониторинг остановлен.")
+                observer.stop()
+                observer.join(timeout=5)
+                if observer.is_alive():
+                    logger.warning("Поток watchdog не завершился за 5 секунд")
+            except Exception:
+                logger.exception("Ошибка при остановке watchdog")
+        logger.info("Watchdog мониторинг остановлен.")
