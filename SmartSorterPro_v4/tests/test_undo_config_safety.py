@@ -91,3 +91,17 @@ def test_user_settings_reject_non_dict_input(tmp_path, monkeypatch):
 
     assert not config_loader.save_user_settings([])
     assert not path.exists()
+
+def test_config_merge_rejects_invalid_nested_types():
+    merged = config_loader._deep_merge(
+        config_loader.DEFAULT_CONFIG,
+        {
+            "extensions": None,
+            "monitoring": {"poll_interval_ms": "very fast"},
+            "unknown_future_setting": {"enabled": True},
+        },
+    )
+
+    assert merged["extensions"] == config_loader.DEFAULT_CONFIG["extensions"]
+    assert merged["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
+    assert merged["unknown_future_setting"] == {"enabled": True}
