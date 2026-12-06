@@ -12,7 +12,7 @@
 - Созданы обязательные постоянные документы состояния, истории и тестов.
 
 ## 2. Текущий этап
-Этап 1 — GUI lifecycle hardening. Реализация и регрессионные тесты внесены; ожидается Windows CI.
+Этап 1 — GUI lifecycle hardening. Первый CI #73 завершился FAIL: 62 passed, 2 failed из-за неполного test double. Fixture исправлен commit `4da1722`; ожидается повторный CI.
 
 ## 3. Изменённые файлы
 - `SmartSorterPro_v4/gui/app.py`
@@ -40,8 +40,9 @@
 
 ## 6. Тесты
 - CI #66: PASS для исходного HEAD `4281f1c`.
+- CI #73 на `4d546fa`: compile PASS; pytest FAIL (62 passed, 2 failed). Ошибка в fixture новых GUI-тестов, не в production stack trace.
+- Fixture исправлен в `4da1722`; повторный CI ожидается.
 - Локальные тесты: не запускались.
-- Созданы 4 regression tests в `test_gui_lifecycle.py`; результат ожидает CI.
 
 ## 7. Оставшиеся проблемы
 - AUD-001 P0 path traversal в Sorter.
@@ -59,4 +60,4 @@
 Дождаться CI на ветке `fix/gui-lifecycle-stage1`; при успехе выполнить анализ diff и обновить статус AUD-002. Ручной desktop smoke test отметить как непроверенный, если интерактивная Windows-среда недоступна.
 
 ## 10. Точная точка продолжения
-Проверить последний commit ветки `fix/gui-lifecycle-stage1` и связанный GitHub Actions run. Если CI прошёл, обновить PROJECT_HEALTH, ROADMAP, CHANGELOG, TEST_REPORT, SESSION_STATE и RISK_REGISTER; выполнить финальную проверку diff. Не переходить к Sorter до закрытия GUI этапа.
+Проверить CI для commit `4da1722033b015a88cbca1d75f923834d10656ac`. Если он зелёный, выполнить diff review и закрыть этап. Если нет, изучить новые логи и исправить причину. Не переходить к Sorter до закрытия GUI этапа.
