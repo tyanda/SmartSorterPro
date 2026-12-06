@@ -1,67 +1,70 @@
 # SmartSorterPro
 
-SmartSorterPro is a Windows-oriented Python desktop application
-for intelligent file organization.
+SmartSorterPro — настольное приложение для Windows, которое раскладывает файлы выбранной папки по категориям. Актуальная модульная версия — **SmartSorterPro v4**.
 
-## Project versions
+> Статус: проект в разработке. Запуск из исходников и тесты доступны; сборка установщика v4 пока не готова к выпуску. См. [сборку и выпуск](docs/BUILD_RELEASE.md).
 
-- SmartSorterPro v4: modular application architecture.
-- SmartSorterPro v3: previous application version.
-- Legacy root implementation: SmartSorterPro.py.
+## Возможности v4
 
-## Features
+- Сортировка файлов верхнего уровня выбранной папки по расширению, имени и правилам классификатора.
+- Категории и псевдонимы папок настраиваются в `SmartSorterPro_v4/config.json`.
+- Предварительный анализ без перемещения файлов (`dry_run`).
+- Проверка дубликатов по размеру, частичному и полному BLAKE2b.
+- Дубликаты перемещаются в `.SmartSorterPro_Quarantine`, а не удаляются безвозвратно.
+- Журнал `sort_log.json` поддерживает откат и защищает от перезаписи исходных файлов.
+- Project Protection защищает Git-, программные и творческие проекты.
+- Фоновая сортировка, отмена, прогресс и режим слежения.
+- Для дат изображений используется EXIF, если метаданные доступны; HEIC зависит от `pillow-heif`.
 
-The project includes configurable file extensions, folder aliases,
-date-based sorting categories, filename patterns, AI classification,
-monitoring and duplicate detection settings.
+Классификатор использует правила, регулярные выражения, имена и сигнатуры содержимого. Это эвристическая классификация, а не обученная ML-модель и не облачный ИИ.
 
-## Requirements
+## Требования
 
-- Windows
-- Python
-- Dependencies listed in SmartSorterPro_v4/requirements.txt
+- Windows 10/11.
+- Python 3.10 или новее.
+- Пакеты перечислены в `SmartSorterPro_v4/requirements.txt`.
 
-## Installation
-
-Clone the repository:
+## Установка и запуск
 
 ```powershell
 git clone https://github.com/tyanda/SmartSorterPro.git
-cd SmartSorterPro
+Set-Location SmartSorterPro
+python -m pip install -r .\SmartSorterPro_v4\requirements.txt
+python .\SmartSorterPro_v4\main.py
 ```
 
-Install dependencies:
+Активный исходный код находится в `SmartSorterPro_v4/`. Корневой `SmartSorterPro.py` и каталог `SmartSorterPro_v3/` сохранены как предыдущие версии и не являются подтверждённым путём выпуска v4.
+
+## Безопасность
+
+1. Перед реальной сортировкой используйте «Анализ».
+2. Не удаляйте `sort_log.json`, пока не завершён откат или не проверены операции.
+3. Проверяйте содержимое карантина перед ручной очисткой.
+4. Не запускайте сортировку корня диска или общей папки с проектами без предварительного анализа.
+5. Сортировщик обрабатывает только файлы непосредственно в выбранной папке; рекурсивной сортировки нет.
+
+Project Protection включена по умолчанию. Она проверяет выбранную папку, родительские каталоги и непосредственные подпапки. Подробности — в [руководстве пользователя](docs/USER_GUIDE.md).
+
+## Тесты
+
+Из корня репозитория:
 
 ```powershell
-python -m pip install -r SmartSorterPro_v4/requirements.txt
+$env:PYTHONPATH = (Resolve-Path .\SmartSorterPro_v4).Path
+uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSorterPro_v4\tests\test_project_protection.py -q
+Remove-Item Env:\PYTHONPATH
 ```
 
-Run v4:
+Последний сообщённый локальный результат: **29 passed**. GitHub Actions CI пока не настроен.
 
-```powershell
-python SmartSorterPro_v4/main.py
-```
+## Документация
 
-## Build
+- [Руководство пользователя](docs/USER_GUIDE.md)
+- [Архитектура](docs/ARCHITECTURE.md)
+- [Разработка и тестирование](docs/DEVELOPMENT.md)
+- [Сборка и выпуск](docs/BUILD_RELEASE.md)
+- [Дорожная карта](docs/ROADMAP.md)
 
-Build scripts and PyInstaller specifications are included.
-Generated binaries and build directories are excluded from Git.
+## Лицензия
 
-## Project structure
-
-```text
-SmartSorterPro/
-├── SmartSorterPro.py
-├── SmartSorterPro_v3/
-├── SmartSorterPro_v4/
-├── plans/
-├── build.ps1
-├── installer.iss
-├── icon.ico
-├── README.md
-└── .gitignore
-```
-
-## License
-
-No license has been assigned yet.
+Лицензия в репозитории не назначена.
