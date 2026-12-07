@@ -35,12 +35,16 @@ class TextHandler(logging.Handler):
 
     def emit(self, record):
         msg = self.format(record)
-        self.textbox.after(0, self.append_log, msg)
+        try:
+            self.textbox.after(0, self.append_log, msg)
+        except tk.TclError:
+            # A worker may finish logging while the window is being destroyed.
+            return
 
     def append_log(self, msg):
-        if not self.textbox.winfo_exists():
-            return
         try:
+            if not self.textbox.winfo_exists():
+                return
             self.textbox.configure(state="normal")
             self.textbox.insert("end", msg + "\n")
             # Ограничение: не более 1000 строк
@@ -299,8 +303,12 @@ class SmartSorterApp(ctk.CTk):
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
-        """Не уничтожает Tcl root, пока мониторинговый callback ещё работает."""
-        if self.poll_monitor._lock.locked() or self.watchdog_monitor._lock.locked():
+        """Дожидается сортировки, Undo и мониторинговых callback перед destroy()."""
+        if (
+            self.sorting_lock.locked()
+            or self.poll_monitor._lock.locked()
+            or self.watchdog_monitor._lock.locked()
+        ):
             self.after(100, self._finish_close_when_idle)
             return
         self.destroy()
@@ -458,7 +466,8 @@ class SmartSorterApp(ctk.CTk):
             start_time = threading.get_ident()
 
             def update_progress(val):
-                self.after(0, self.progress_bar.set, val)
+                if not self._closing:
+                    self.after(0, self.progress_bar.set, val)
 
             moved, errors, skipped, duplicates = sort_directory(
                 path,
@@ -468,8 +477,10 @@ class SmartSorterApp(ctk.CTk):
                 cancel_flag=self.cancel_event,
             )
 
-            # Обновляем статистику
-            self.after(0, self.update_stats, moved, duplicates, 0, 0)
+            # Обновляем статистику только пока окно открыто; completion callback
+            # всегда выполняется, чтобы освободить sorting_lock перед закрытием.
+            if not self._closing:
+                self.after(0, self.update_stats, moved, duplicates, 0, 0)
             self.after(0, self._sorting_done, moved, errors, skipped, duplicates, dry_run)
         except Exception as e:
             logger.error("Критическая ошибка при обработке: %s", e)
@@ -478,6 +489,9 @@ class SmartSorterApp(ctk.CTk):
     def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
         """Обработчик завершения сортировки."""
         self._release_sort_lock()
+        if self._closing:
+            self._finish_close_when_idle()
+            return
         self.progress_bar.set(1.0)
         self.set_gui_state("normal")
 
@@ -555,6 +569,9 @@ class SmartSorterApp(ctk.CTk):
     def _undo_done(self, undone: int, errors: int):
         """Обработчик завершения отката."""
         self._release_sort_lock()
+        if self._closing:
+            self._finish_close_when_idle()
+            return
         self.progress_bar.stop()
         self.progress_bar.set(0.0)
         self.set_gui_state("normal")
