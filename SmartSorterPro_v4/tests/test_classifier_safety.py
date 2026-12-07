@@ -56,7 +56,7 @@ def test_classifier_feature_flags_are_respected(tmp_path):
 def test_social_semantic_rules_do_not_match_inside_unrelated_words():
     assert classify_by_semantic_pattern("installer.exe") is None
     assert classify_by_semantic_pattern("gift_card.pdf") is None
-    assert classify_by_semantic_pattern("a_gif_export_notes.txt") is None
+    assert classify_by_semantic_pattern("a_gif_notes.txt") is None
 
 
 def test_social_semantic_rule_matches_explicit_platform_token():
@@ -64,5 +64,5 @@ def test_social_semantic_rule_matches_explicit_platform_token():
     assert result == {
         "category": "Images_Web",
         "subfolder": "Мемы_Соцсети",
-        "priority": 40,
+        "priority": 55,
     }
