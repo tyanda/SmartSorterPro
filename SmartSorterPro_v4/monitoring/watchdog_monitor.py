@@ -54,19 +54,20 @@ class SortEventHandler(FileSystemEventHandler):
             timer.start()
 
     def _try_sort(self, src_path: str):
+        # Keep the stopped check and callback-lock acquisition atomic with
+        # stop(): once stop() returns, no timer can start a new sort callback.
         with self._timers_lock:
             self._debounce_timers.pop(src_path, None)
             if self._stopped:
                 return
-        if not self._lock.acquire(blocking=False):
-            logger.debug("Watchdog: сортировка занята; повтор события запланирован")
-            with self._timers_lock:
-                if not self._stopped:
-                    retry = threading.Timer(1.0, self._try_sort, args=[src_path])
-                    retry.daemon = True
-                    self._debounce_timers[src_path] = retry
-                    retry.start()
-            return
+            acquired = self._lock.acquire(blocking=False)
+            if not acquired:
+                logger.debug("Watchdog: сортировка занята; повтор события запланирован")
+                retry = threading.Timer(1.0, self._try_sort, args=[src_path])
+                retry.daemon = True
+                self._debounce_timers[src_path] = retry
+                retry.start()
+                return
         try:
             directory = src_path if os.path.isdir(src_path) else os.path.dirname(src_path)
             self._sort_callback(directory)

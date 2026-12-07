@@ -41,7 +41,9 @@ python .\SmartSorterPro_v4\main.py
 2. Не удаляйте `sort_log.json`, пока не завершён откат или не проверены операции.
 3. Проверяйте содержимое карантина перед ручной очисткой.
 4. Не запускайте сортировку корня диска или общей папки с проектами без предварительного анализа.
-5. Сортировщик обрабатывает только файлы непосредственно в выбранной папке; рекурсивной сортировки нет.
+5. Категории, aliases и подпапки классификатора проходят проверку как отдельные компоненты пути; назначения, разрешающиеся за пределы выбранной папки, блокируются.
+6. Журнал Undo проверяется целиком до отката: абсолютные пути, traversal, системные имена и выход через symlink/reparse point блокируются; исходник должен быть файлом верхнего уровня, назначение — находиться в подпапке.
+7. Сортировщик обрабатывает только файлы непосредственно в выбранной папке; рекурсивной сортировки нет.
 
 Project Protection включена по умолчанию. Она проверяет выбранную папку, родительские каталоги и непосредственные подпапки. Подробности — в [руководстве пользователя](docs/USER_GUIDE.md).
 
@@ -51,7 +53,7 @@ Project Protection включена по умолчанию. Она провер
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path .\SmartSorterPro_v4).Path
-uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSorterPro_v4\tests\test_project_protection.py -q
+uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSorterPro_v4\tests\test_project_protection.py .\SmartSorterPro_v4\tests\test_path_safety.py -q
 Remove-Item Env:\PYTHONPATH
 ```
 

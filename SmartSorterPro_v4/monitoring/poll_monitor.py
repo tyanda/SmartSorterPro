@@ -71,12 +71,17 @@ class PollMonitor:
                     self._after_cancel_func(job)
 
     def _try_sort(self, path: str):
-        if not self._lock.acquire(blocking=False):
+        # Serialize the stop check with lock acquisition. After stop() returns,
+        # no new worker can acquire the callback lock behind the GUI close check.
+        with self._state_lock:
+            if not self._is_monitoring:
+                return
+            acquired = self._lock.acquire(blocking=False)
+        if not acquired:
             logger.debug("Polling: сортировка уже выполняется, текущий цикл пропущен")
             return
         try:
-            if self.is_monitoring:
-                self._sort_callback(path)
+            self._sort_callback(path)
         except Exception as exc:
             logger.exception("Ошибка polling мониторинга: %s", exc)
         finally:

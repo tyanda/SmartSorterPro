@@ -2,8 +2,11 @@
 
 import json
 import logging
+import ntpath
 import os
 import tempfile
+
+from .path_utils import validate_path_component
 
 from .sorter import move_file
 
@@ -39,11 +42,23 @@ def _resolve_journal_path(root: str, relative_path: str) -> str:
     if not isinstance(relative_path, str) or not relative_path.strip():
         raise ValueError("Путь в журнале должен быть непустой строкой")
     # Журнал создаётся только с относительными путями. Абсолютные пути запрещены.
-    if os.path.isabs(relative_path) or os.path.splitdrive(relative_path)[0]:
+    if (
+        os.path.isabs(relative_path)
+        or ntpath.isabs(relative_path)
+        or os.path.splitdrive(relative_path)[0]
+        or ntpath.splitdrive(relative_path)[0]
+    ):
         raise ValueError(f"Абсолютный путь в журнале запрещён: {relative_path}")
-    normalized = os.path.normpath(relative_path)
-    if normalized in ("", ".") or normalized == os.pardir or normalized.startswith(os.pardir + os.sep):
-        raise ValueError(f"Выход за пределы рабочей папки запрещён: {relative_path}")
+
+    # Reject traversal syntax before normalization, including mixed Windows
+    # and POSIX separators. Journal entries are generated as relative paths.
+    parts = relative_path.replace("\\", "/").split("/")
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"Недопустимый компонент пути в журнале: {relative_path}")
+    for part in parts:
+        validate_path_component(part)
+
+    normalized = os.path.join(*parts)
     root_real = os.path.realpath(root)
     candidate = os.path.realpath(os.path.join(root_real, normalized))
     try:
@@ -78,6 +93,9 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         logger.error("Папка для отката не существует: %s", directory_path)
         return 0, 1
     log_path = os.path.join(root, "sort_log.json")
+    if os.path.islink(log_path):
+        logger.error("Журнал сортировки не должен быть символической ссылкой: %s", log_path)
+        return 0, 1
     if not os.path.isfile(log_path):
         logger.warning("Файл логов сортировки не найден в %s", root)
         return 0, 0
@@ -88,6 +106,19 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         # недоверенному журналу недопустим.
         validated = []
         for src, dest in log_data["moves"]:
+            # The sorter only moves files from the selected folder's top level
+            # into a category/quarantine subfolder. Restricting this shape
+            # prevents a forged journal from targeting arbitrary in-root data
+            # such as project files or the journal itself.
+            src_parts = src.replace("\\", "/").split("/")
+            dest_parts = dest.replace("\\", "/").split("/")
+            if len(src_parts) != 1:
+                raise ValueError("Исходный путь в журнале должен быть файлом верхнего уровня")
+            if len(dest_parts) < 2:
+                raise ValueError("Путь назначения должен находиться в подпапке")
+            if src_parts[0].casefold() == "sort_log.json" or dest_parts[-1].casefold() == "sort_log.json":
+                raise ValueError("Журнал сортировки нельзя перемещать через Undo")
+
             abs_src = _resolve_journal_path(root, src)
             abs_dest = _resolve_journal_path(root, dest)
             if os.path.normcase(abs_src) == os.path.normcase(abs_dest):
