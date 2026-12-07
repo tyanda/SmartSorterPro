@@ -107,3 +107,60 @@ def test_watchdog_handler_does_not_start_callback_after_stop():
     handler._try_sort("C:/unused/file.txt")
 
     assert calls == []
+
+def test_gui_stats_report_real_counts_errors_and_speed():
+    class FakeLabel:
+        def __init__(self):
+            self.text = ""
+
+        def configure(self, *, text):
+            self.text = text
+
+    class FakeApp:
+        def __init__(self):
+            self.stats_labels = {
+                name: FakeLabel()
+                for name in ("files", "duplicates", "errors", "speed")
+            }
+
+    app = FakeApp()
+    SmartSorterApp.update_stats(app, files=12, duplicates=3, errors=1, speed=4.5)
+
+    assert app.stats_labels["files"].text == "📁 Файлов в папке: 12"
+    assert app.stats_labels["duplicates"].text == "📦 Дубликатов: 3"
+    assert app.stats_labels["errors"].text == "⚠ Ошибок: 1"
+    assert app.stats_labels["speed"].text == "⚡ Скорость: 4.5 файлов/сек"
+
+
+def test_watchdog_moved_event_rescans_watched_root_not_destination_folder(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+    import monitoring.watchdog_monitor as watchdog_module
+
+    scheduled = []
+
+    class FakeTimer:
+        def __init__(self, _interval, callback, args=None):
+            self.callback = callback
+            self.args = args or []
+            scheduled.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(watchdog_module.threading, "Timer", FakeTimer)
+    calls = []
+    handler = SortEventHandler(calls.append, threading.Lock(), watch_path=str(tmp_path))
+    destination = tmp_path / "Images_Web" / "photo.jpg"
+
+    handler.on_moved(SimpleNamespace(is_directory=False, dest_path=str(destination)))
+
+    assert len(scheduled) == 1
+    scheduled[0].callback(*scheduled[0].args)
+    handler.stop()
+
+    assert calls == [str(tmp_path)]
