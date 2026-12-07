@@ -42,3 +42,26 @@ def test_file_modified_during_recent_stability_window_is_locked(tmp_path, monkey
     monkeypatch.setattr(file_utils.time, "sleep", append_during_wait)
 
     assert file_utils.is_file_locked(str(path)) is True
+
+def test_full_hash_stops_after_cancellation_between_chunks(tmp_path, monkeypatch):
+    import threading
+    from core import hasher
+
+    path = tmp_path / "large.bin"
+    path.write_bytes(b"x" * (hasher.FULL_HASH_CHUNK_SIZE * 3))
+    cancel_event = threading.Event()
+
+    class CancelOnFirstUpdate:
+        def update(self, _chunk):
+            cancel_event.set()
+
+        def hexdigest(self):
+            raise AssertionError("A cancelled hash must not be finalized")
+
+    monkeypatch.setattr(
+        hasher.hashlib,
+        "blake2b",
+        lambda **_kwargs: CancelOnFirstUpdate(),
+    )
+
+    assert hasher.compute_full_hash(str(path), cancel_event) is None
