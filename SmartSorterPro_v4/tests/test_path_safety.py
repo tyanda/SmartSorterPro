@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -144,3 +145,64 @@ def test_sorter_rejects_category_directory_symlink_to_outside(tmp_path, monkeypa
     assert errors == 1
     assert source.read_bytes() == b"photo"
     assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "source_path,destination_path",
+    [
+        ("../outside.txt", "Sorted/outside.txt"),
+        ("..\\\\outside.txt", "Sorted/outside.txt"),
+        ("C:\\\\outside.txt", "Sorted/outside.txt"),
+        ("nested/important.txt", "Sorted/important.txt"),
+        ("sort_log.json", "Sorted/sort_log.json"),
+        ("file.txt", "sort_log.json"),
+        ("file.txt", "../outside.txt"),
+        ("file.txt", "Sorted/../outside.txt"),
+        ("file.txt", "outside.txt"),
+    ],
+)
+def test_undo_rejects_untrusted_journal_paths_before_moving_anything(
+    tmp_path, source_path, destination_path
+):
+    from core import undo
+
+    source = tmp_path / "file.txt"
+    source.write_text("keep", encoding="utf-8")
+    outside = tmp_path.parent / "outside.txt"
+    outside.write_text("outside sentinel", encoding="utf-8")
+    log_path = tmp_path / "sort_log.json"
+    log_path.write_text(
+        json.dumps({"moves": [[source_path, destination_path]], "failed": []}),
+        encoding="utf-8",
+    )
+
+    assert undo.undo_sorting(str(tmp_path)) == (0, 1)
+    assert source.read_text(encoding="utf-8") == "keep"
+    assert outside.read_text(encoding="utf-8") == "outside sentinel"
+    assert log_path.exists()
+
+
+def test_undo_rejects_destination_symlink_to_outside(tmp_path):
+    import json
+    from core import undo
+
+    outside = tmp_path.parent / "outside"
+    outside.mkdir()
+    sentinel = outside / "payload.txt"
+    sentinel.write_text("outside sentinel", encoding="utf-8")
+    root = tmp_path / "workspace"
+    root.mkdir()
+    link = root / "Sorted"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+    log_path = root / "sort_log.json"
+    log_path.write_text(
+        json.dumps({"moves": [["file.txt", "Sorted/payload.txt"]], "failed": []}),
+        encoding="utf-8",
+    )
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert sentinel.read_text(encoding="utf-8") == "outside sentinel"
+    assert log_path.exists()
