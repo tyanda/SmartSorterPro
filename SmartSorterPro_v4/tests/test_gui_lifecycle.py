@@ -23,6 +23,9 @@ def test_window_close_waits_for_sorting_and_monitor_locks():
         def destroy(self):
             self.destroyed = True
 
+        def _finish_close_when_idle(self):
+            SmartSorterApp._finish_close_when_idle(self)
+
     app = FakeApp()
     app.sorting_lock.acquire()
     app.poll_monitor._lock.acquire()
@@ -53,6 +56,9 @@ def test_window_close_waits_for_watchdog_callback_lock():
 
         def destroy(self):
             self.destroyed = True
+
+        def _finish_close_when_idle(self):
+            SmartSorterApp._finish_close_when_idle(self)
 
     app = FakeApp()
     app.watchdog_monitor._lock.acquire()
