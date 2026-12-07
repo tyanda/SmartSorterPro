@@ -15,6 +15,13 @@ from utils.dependency_checker import check_dependencies
 
 check_dependencies()
 
+# Позволяет CI проверить собранный frozen executable без открытия GUI.
+if "--smoke-test" in sys.argv[1:]:
+    from utils.smoke_test import run_smoke_test
+
+    raise SystemExit(run_smoke_test())
+
+
 # Теперь можно импортировать GUI
 from gui.app import SmartSorterApp
 
