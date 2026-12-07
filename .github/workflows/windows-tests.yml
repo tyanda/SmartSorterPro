@@ -42,3 +42,48 @@ jobs:
           if ($installer.Length -le 1MB) { throw "Installer is unexpectedly small: $($installer.Length) bytes" }
           Write-Host "EXE: $($exe.Length) bytes"
           Write-Host "Installer: $($installer.Length) bytes"
+
+      - name: Smoke test packaged executable
+        shell: pwsh
+        run: |
+          & .\\dist\\SmartSorterPro.exe --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "Packaged EXE smoke test failed: $LASTEXITCODE" }
+
+      - name: Install, smoke-test, and uninstall package
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "SmartSorterPro-Install-Smoke"
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP "SmartSorterPro-AppData"
+          $settingsDir = Join-Path $env:APPDATA "SmartSorterPro"
+          $settingsPath = Join-Path $settingsDir "user_settings.json"
+          $installer = Join-Path (Get-Location) "Output\\SmartSorterPro_Setup_v4.1.0.exe"
+
+          New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+          $sentinel = '{"last_directory":"ci-preserve-sentinel"}'
+          [System.IO.File]::WriteAllText($settingsPath, $sentinel)
+
+          $installArgs = @(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            ('/DIR="' + $installDir + '"')
+          )
+          $installProcess = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          if ($installProcess.ExitCode -ne 0) { throw "Installer failed: $($installProcess.ExitCode)" }
+
+          $installedExe = Join-Path $installDir "SmartSorterPro.exe"
+          if (!(Test-Path $installedExe)) { throw "Installed EXE was not found" }
+          & $installedExe --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "Installed EXE smoke test failed: $LASTEXITCODE" }
+
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (!(Test-Path $uninstaller)) { throw "Uninstaller was not created" }
+          $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          ) -Wait -PassThru
+          if ($uninstallProcess.ExitCode -ne 0) { throw "Uninstaller failed: $($uninstallProcess.ExitCode)" }
+          if (Test-Path $installedExe) { throw "Application EXE remains after uninstall" }
+
+          $savedSettings = [System.IO.File]::ReadAllText($settingsPath)
+          if ($savedSettings -ne $sentinel) { throw "User settings were changed or removed by uninstall" }
+          Write-Host "Install, executable smoke test, uninstall, and user-data preservation passed."
