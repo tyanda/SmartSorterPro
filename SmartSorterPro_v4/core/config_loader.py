@@ -104,6 +104,118 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return merged
 
 
+
+def _validate_config(config: dict) -> dict:
+    """Sanitize known configuration fields while preserving forward-compatible keys."""
+    if not isinstance(config, dict):
+        logger.warning("Корень конфигурации должен быть объектом; используются значения по умолчанию")
+        config = {}
+
+    validated = deepcopy(config)
+
+    def valid_string(value) -> bool:
+        return isinstance(value, str) and bool(value.strip())
+
+    # These maps are consumed as dictionaries of string lists by the sorter
+    # and classifier. Invalid categories or list values must never reach them.
+    for field in ("extensions", "folder_aliases", "name_patterns"):
+        default_map = DEFAULT_CONFIG[field]
+        raw_map = validated.get(field, default_map)
+        if not isinstance(raw_map, dict):
+            logger.warning("config.%s должен быть объектом; используются значения по умолчанию", field)
+            validated[field] = deepcopy(default_map)
+            continue
+
+        clean_map = {}
+        for category, values in raw_map.items():
+            if not valid_string(category):
+                logger.warning("В config.%s пропущена категория с некорректным именем", field)
+                continue
+            if not isinstance(values, list):
+                logger.warning("config.%s.%s должен быть списком; используется значение по умолчанию", field, category)
+                clean_map[category] = deepcopy(default_map.get(category, []))
+                continue
+
+            clean_values = []
+            invalid_items = False
+            for value in values:
+                if not valid_string(value):
+                    invalid_items = True
+                    continue
+                normalized = value.strip()
+                if field == "extensions":
+                    normalized = normalized.lower()
+                    if not normalized.startswith("."):
+                        invalid_items = True
+                        continue
+                clean_values.append(normalized)
+
+            if invalid_items:
+                logger.warning("В config.%s.%s найдены некорректные элементы", field, category)
+                clean_map[category] = deepcopy(default_map.get(category, clean_values))
+            else:
+                clean_map[category] = list(dict.fromkeys(clean_values))
+        validated[field] = clean_map
+
+    date_categories = validated.get("date_sort_categories", DEFAULT_CONFIG["date_sort_categories"])
+    if not isinstance(date_categories, list) or any(not valid_string(item) for item in date_categories):
+        logger.warning("config.date_sort_categories должен быть списком строк; используются значения по умолчанию")
+        validated["date_sort_categories"] = deepcopy(DEFAULT_CONFIG["date_sort_categories"])
+    else:
+        validated["date_sort_categories"] = list(dict.fromkeys(item.strip() for item in date_categories))
+
+    for section, bool_fields in {
+        "ai_classification": (
+            "enabled",
+            "use_content_signatures",
+            "use_semantic_patterns",
+            "use_date_patterns",
+        ),
+        "monitoring": ("use_watchdog",),
+    }.items():
+        defaults = DEFAULT_CONFIG[section]
+        values = validated.get(section, defaults)
+        if not isinstance(values, dict):
+            logger.warning("config.%s должен быть объектом; используются значения по умолчанию", section)
+            values = deepcopy(defaults)
+        else:
+            values = deepcopy(values)
+            for field in bool_fields:
+                if type(values.get(field, defaults[field])) is not bool:
+                    logger.warning("config.%s.%s должен быть boolean; используется значение по умолчанию", section, field)
+                    values[field] = defaults[field]
+        validated[section] = values
+
+    monitoring = validated["monitoring"]
+    interval = monitoring.get("poll_interval_ms", DEFAULT_CONFIG["monitoring"]["poll_interval_ms"])
+    if type(interval) is not int or not 250 <= interval <= 600000:
+        logger.warning("config.monitoring.poll_interval_ms должен быть целым числом от 250 до 600000")
+        monitoring["poll_interval_ms"] = DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
+
+    dedup_defaults = DEFAULT_CONFIG["dedup"]
+    dedup = validated.get("dedup", dedup_defaults)
+    if not isinstance(dedup, dict):
+        logger.warning("config.dedup должен быть объектом; используются значения по умолчанию")
+        dedup = deepcopy(dedup_defaults)
+    else:
+        dedup = deepcopy(dedup)
+        sample_size = dedup.get("sample_size_mb", dedup_defaults["sample_size_mb"])
+        if type(sample_size) is not int or not 1 <= sample_size <= 64:
+            logger.warning("config.dedup.sample_size_mb должен быть целым числом от 1 до 64")
+            dedup["sample_size_mb"] = dedup_defaults["sample_size_mb"]
+        algorithm = dedup.get("hash_algorithm", dedup_defaults["hash_algorithm"])
+        if algorithm != "blake2b":
+            logger.warning("Поддерживается только BLAKE2b; используется значение по умолчанию")
+            dedup["hash_algorithm"] = dedup_defaults["hash_algorithm"]
+    validated["dedup"] = dedup
+
+    if type(validated.get("protect_projects", DEFAULT_CONFIG.get("protect_projects", True))) is not bool:
+        logger.warning("config.protect_projects должен быть boolean; используется значение по умолчанию")
+        validated["protect_projects"] = DEFAULT_CONFIG.get("protect_projects", True)
+
+    return validated
+
+
 def get_config() -> dict:
     """
     Загружает конфигурацию из config.json.
@@ -136,7 +248,7 @@ def get_config() -> dict:
         # Мержим с дефолтной конфигурацией (чтобы новые поля появлялись)
         if not isinstance(config, dict):
             raise ValueError("Корень config.json должен быть JSON-объектом")
-        merged = _deep_merge(DEFAULT_CONFIG, config)
+        merged = _validate_config(_deep_merge(DEFAULT_CONFIG, config))
         _config_cache = merged
         logger.info("Конфигурация загружена из config.json")
         return _config_cache
@@ -171,6 +283,7 @@ def save_config(config: dict) -> bool:
     try:
         if not isinstance(config, dict):
             raise TypeError("Конфигурация должна быть словарём")
+        config = _validate_config(_deep_merge(DEFAULT_CONFIG, config))
         target = Path(CONFIG_PATH)
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, temp_path = tempfile.mkstemp(prefix=".config.", suffix=".tmp", dir=str(target.parent))
@@ -239,11 +352,15 @@ def save_user_settings(data: dict) -> bool:
 
 def get_last_directory() -> str:
     """Возвращает последний использованный путь из пользовательских настроек."""
-    return load_user_settings().get("last_directory", "")
+    path = load_user_settings().get("last_directory", "")
+    return path.strip() if isinstance(path, str) else ""
 
 
 def save_last_directory(path: str) -> None:
     """Сохраняет последний использованный путь."""
+    if not isinstance(path, str) or not path.strip():
+        logger.warning("Последний путь должен быть непустой строкой")
+        return
     settings = load_user_settings()
     settings["last_directory"] = path
     save_user_settings(settings)
