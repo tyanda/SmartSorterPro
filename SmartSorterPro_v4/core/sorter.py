@@ -407,10 +407,12 @@ def sort_directory(
                 return t, "rename"
 
             # Используем многоуровневый fingerprint
-            if are_files_duplicates(src, dest, sample_size):
+            is_duplicate = are_files_duplicates(src, dest, sample_size, cancel_flag)
+            if cancel_flag and cancel_flag.is_set():
+                return t, "cancelled"
+            if is_duplicate:
                 return t, "delete"
-            else:
-                return t, "rename"
+            return t, "rename"
         except Exception:
             return t, "error"
 
@@ -425,6 +427,8 @@ def sort_directory(
             total_futures = len(future_to_task)
             for future in as_completed(future_to_task):
                 if cancel_flag and cancel_flag.is_set():
+                    for pending_future in future_to_task:
+                        pending_future.cancel()
                     break
 
                 t, action = future.result()
@@ -496,6 +500,9 @@ def sort_directory(
                             t["item_name"],
                             os.path.basename(new_dest),
                         )
+                elif action == "cancelled":
+                    # The worker observed cancellation while fingerprinting.
+                    continue
                 else:
                     error_count += 1
 
