@@ -95,8 +95,8 @@ SEMANTIC_PATTERNS: dict[str, list[dict]] = {
         },
         {
             "patterns": [
-                r"meme", r"мем", r"gif", r"tumblr", r"pinterest",
-                r"instagram", r"insta",
+                r"(?<![а-яёa-z0-9])(?:meme|мем)(?![а-яёa-z0-9])",
+                r"(?<![a-z0-9])(?:tumblr|pinterest|instagram|insta)(?![a-z0-9])",
             ],
             "subfolder": "Мемы_Соцсети",
             "priority": 40,
