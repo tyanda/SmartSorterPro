@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .hasher import are_files_duplicates
 from .config_loader import get_config
+from .path_utils import UnsafePathError, safe_join_under_root
 from ai.classifier import ai_classify
 from utils.file_utils import is_file_locked, get_self_filenames, get_file_date
 
@@ -160,13 +161,22 @@ def move_file(src: str, dest: str) -> None:
 def get_target_folder(base_path: str, category: str, aliases: dict) -> str:
     """
     Определяет имя целевой папки для категории.
-    Приоритет: существующая папка-синоним > имя категории.
+    Приоритет: безопасная существующая папка-синоним > имя категории.
     """
-    if category in aliases:
-        for alias in aliases[category]:
-            alias_path = os.path.join(base_path, alias)
-            if os.path.isdir(alias_path):
-                return alias
+    safe_join_under_root(base_path, category)
+
+    alias_values = aliases.get(category, []) if isinstance(aliases, dict) else []
+    if not isinstance(alias_values, (list, tuple)):
+        alias_values = []
+
+    for alias in alias_values:
+        try:
+            alias_path = safe_join_under_root(base_path, alias)
+        except UnsafePathError:
+            logger.warning("Небезопасный псевдоним папки пропущен: %r", alias)
+            continue
+        if os.path.isdir(alias_path):
+            return alias
     return category
 
 
@@ -319,28 +329,34 @@ def sort_directory(
                     target_category = category
                     break
 
-        # Определяем финальный путь
-        if target_category:
-            main_folder_name = get_target_folder(directory_path, target_category, folder_aliases)
-            dest_path = os.path.join(directory_path, main_folder_name)
+        # Определяем путь только из безопасных компонентов.
+        try:
+            if target_category:
+                main_folder_name = get_target_folder(
+                    directory_path, target_category, folder_aliases
+                )
+                dest_parts = [main_folder_name]
+                if ai_subfolder:
+                    dest_parts.append(ai_subfolder)
+                elif target_category in date_sort_categories:
+                    dest_parts.append(get_file_date(item_path))
+            else:
+                main_folder_name = "_Unsorted"
+                dest_parts = [main_folder_name]
 
-            # Если ИИ определил семантическую подпапку — используем её
-            if ai_subfolder:
-                dest_path = os.path.join(dest_path, ai_subfolder)
-            elif target_category in date_sort_categories:
-                file_date = get_file_date(item_path)
-                dest_path = os.path.join(dest_path, file_date)
-        else:
-            main_folder_name = "_Unsorted"
-            dest_path = os.path.join(directory_path, main_folder_name)
-
-        final_file_path = os.path.join(dest_path, item)
+            dest_path = safe_join_under_root(directory_path, *dest_parts)
+            final_file_path = safe_join_under_root(directory_path, *dest_parts, item)
+        except UnsafePathError as e:
+            error_count += 1
+            logger.error("Небезопасный путь назначения для '%s': %s", item, e)
+            continue
 
         move_tasks.append(
             {
                 "src": item_path,
                 "dest_dir": dest_path,
                 "dest_final": final_file_path,
+                "dest_parts": dest_parts,
                 "item_name": item,
                 "category": main_folder_name,
             }
@@ -354,8 +370,17 @@ def sort_directory(
     ready_to_move = []
 
     for task in move_tasks:
-        if not dry_run:
-            os.makedirs(task["dest_dir"], exist_ok=True)
+        try:
+            task["dest_dir"] = safe_join_under_root(
+                directory_path, *task["dest_parts"]
+            )
+            task["dest_final"] = safe_join_under_root(
+                directory_path, *task["dest_parts"], os.path.basename(task["dest_final"])
+            )
+        except UnsafePathError as e:
+            error_count += 1
+            logger.error("Путь назначения для '%s' заблокирован: %s", task["item_name"], e)
+            continue
 
         if os.path.exists(task["dest_final"]):
             key = task["dest_final"]
@@ -402,20 +427,35 @@ def sort_directory(
                 if action == "delete":
                     duplicate_count += 1
                     if not dry_run:
-                        quarantine_dir = os.path.join(
-                            directory_path, ".SmartSorterPro_Quarantine"
-                        )
-                        os.makedirs(quarantine_dir, exist_ok=True)
-                        base_name, ext_name = os.path.splitext(t["item_name"])
-                        quarantine_path = os.path.join(quarantine_dir, t["item_name"])
-                        counter = 1
-                        while os.path.exists(quarantine_path):
-                            quarantine_path = os.path.join(
-                                quarantine_dir, f"{base_name}_{counter}{ext_name}"
+                        quarantine_parts = [".SmartSorterPro_Quarantine"]
+                        try:
+                            quarantine_dir = safe_join_under_root(
+                                directory_path, *quarantine_parts
                             )
-                            counter += 1
+                            base_name, ext_name = os.path.splitext(t["item_name"])
+                            quarantine_name = t["item_name"]
+                            quarantine_path = safe_join_under_root(
+                                directory_path, *quarantine_parts, quarantine_name
+                            )
+                            counter = 1
+                            while os.path.exists(quarantine_path):
+                                quarantine_name = f"{base_name}_{counter}{ext_name}"
+                                quarantine_path = safe_join_under_root(
+                                    directory_path, *quarantine_parts, quarantine_name
+                                )
+                                counter += 1
+                        except UnsafePathError as e:
+                            error_count += 1
+                            logger.error(
+                                "Карантин дубликатов заблокирован для '%s': %s",
+                                t["item_name"],
+                                e,
+                            )
+                            continue
+
                         t["dest_final"] = quarantine_path
                         t["dest_dir"] = quarantine_dir
+                        t["dest_parts"] = quarantine_parts
                         duplicate_tasks.append(t)
                         if not silent:
                             logger.info(
@@ -489,6 +529,23 @@ def sort_directory(
 
         try:
             if not dry_run:
+                destination_name = os.path.basename(t["dest_final"])
+                t["dest_dir"] = safe_join_under_root(
+                    directory_path, *t["dest_parts"]
+                )
+                t["dest_final"] = safe_join_under_root(
+                    directory_path, *t["dest_parts"], destination_name
+                )
+
+                # Создаём папку только после записи журнала, затем повторно
+                # проверяем реальный путь перед перемещением файла.
+                os.makedirs(t["dest_dir"], exist_ok=True)
+                t["dest_dir"] = safe_join_under_root(
+                    directory_path, *t["dest_parts"]
+                )
+                t["dest_final"] = safe_join_under_root(
+                    directory_path, *t["dest_parts"], destination_name
+                )
                 move_file(t["src"], t["dest_final"])
 
             moved_count += 1
