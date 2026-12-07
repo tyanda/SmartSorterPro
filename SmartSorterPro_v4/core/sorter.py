@@ -365,11 +365,19 @@ def sort_directory(
         if progress_callback and idx % 20 == 0 and total > 0:
             progress_callback(idx / total * 0.3)  # 30% на фазу анализа
 
+    # До публикации журнала отмена безопасна: файловая система ещё не менялась.
+    if cancel_flag and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return moved_count, error_count, skipped_count, duplicate_count
+
     # Фаза 2: Группировка по конфликтам имён
     conflicts = {}
     ready_to_move = []
 
     for task in move_tasks:
+        if cancel_flag and cancel_flag.is_set():
+            logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+            return moved_count, error_count, skipped_count, duplicate_count
         try:
             task["dest_dir"] = safe_join_under_root(
                 directory_path, *task["dest_parts"]
@@ -490,6 +498,12 @@ def sort_directory(
                         )
                 else:
                     error_count += 1
+
+    # Проверяем отмену после завершения чтения конфликтов. Потоки fingerprint
+    # не меняют файлы; при отмене весь неполный план можно безопасно отбросить.
+    if cancel_flag and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return moved_count, error_count, skipped_count, duplicate_count
 
     # Журналируем план до изменений: после сбоя Undo сможет проверить пути.
     if not dry_run and (ready_to_move or duplicate_tasks):
