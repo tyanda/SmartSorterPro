@@ -31,34 +31,40 @@ def get_self_filenames() -> list[str]:
     return list(set(names))
 
 
+RECENT_FILE_WINDOW_SECONDS = 1.0
+STABILITY_CHECK_DELAY_SECONDS = 0.1
+
+
 def is_file_locked(file_path: str) -> bool:
     """
-    Проверяет, занят ли файл другим процессом.
+    Проверяет доступность файла без фиксированной задержки для каждого файла.
 
-    Двухуровневая проверка:
-    1. Сравнение размера файла с интервалом 100 мс (для скачивающихся файлов)
-    2. Попытка открыть файл на чтение
-
-    Args:
-        file_path: Путь к файлу
-
-    Returns:
-        True если файл занят, False если свободен
+    Сначала проверяет доступ на чтение и сравнивает метаданные до и после
+    открытия. Короткое окно стабильности применяется только к файлам,
+    изменявшимся в последнюю секунду (например, активным загрузкам).
     """
-    # Уровень 1: проверка изменения размера
     try:
-        size1 = os.path.getsize(file_path)
-        time.sleep(0.1)
-        size2 = os.path.getsize(file_path)
-        if size1 != size2:
-            return True
-    except OSError:
-        return True
+        before = os.stat(file_path)
+        with open(file_path, "rb") as stream:
+            opened = os.fstat(stream.fileno())
 
-    # Уровень 2: проверка эксклюзивного доступа
-    try:
-        with open(file_path, "rb"):
-            pass
+        if (
+            before.st_size != opened.st_size
+            or before.st_mtime_ns != opened.st_mtime_ns
+        ):
+            return True
+
+        # Не задерживаем обработку старых неизменявшихся файлов.
+        age_seconds = time.time() - opened.st_mtime
+        if age_seconds < RECENT_FILE_WINDOW_SECONDS:
+            time.sleep(STABILITY_CHECK_DELAY_SECONDS)
+            after = os.stat(file_path)
+            if (
+                opened.st_size != after.st_size
+                or opened.st_mtime_ns != after.st_mtime_ns
+            ):
+                return True
+
         return False
     except (PermissionError, OSError):
         return True

@@ -270,3 +270,129 @@ def test_move_file_reports_link_created_but_source_unlink_failed(tmp_path, monke
 
     assert source.read_bytes() == b"same disk data"
     assert destination.read_bytes() == b"same disk data"
+
+def test_cancel_during_scan_does_not_publish_partial_journal(tmp_path, monkeypatch):
+    import threading
+
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"photo")
+    cancel_event = threading.Event()
+    config = {
+        "extensions": {"Images_Web": [".jpg"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": True},
+        "protect_projects": False,
+    }
+    monkeypatch.setattr(sorter, "get_config", lambda: config)
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _path: False)
+
+    def classify_then_cancel(*_args, **_kwargs):
+        cancel_event.set()
+        return {"category": "Images_Web", "subfolder": None}
+
+    monkeypatch.setattr(sorter, "ai_classify", classify_then_cancel)
+
+    result = sorter.sort_directory(
+        str(tmp_path), silent=True, cancel_flag=cancel_event
+    )
+
+    assert result == (0, 0, 0, 0)
+    assert source.read_bytes() == b"photo"
+    assert not (tmp_path / "sort_log.json").exists()
+    assert not (tmp_path / "Images_Web").exists()
+
+
+def test_cancel_during_duplicate_check_does_not_publish_partial_journal(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    source = tmp_path / "photo.jpg"
+    destination = tmp_path / "Images_Web" / "photo.jpg"
+    destination.parent.mkdir()
+    source.write_bytes(b"same")
+    destination.write_bytes(b"same")
+    cancel_event = threading.Event()
+    config = {
+        "extensions": {"Images_Web": [".jpg"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": False},
+        "protect_projects": False,
+    }
+    monkeypatch.setattr(sorter, "get_config", lambda: config)
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _path: False)
+
+    def compare_then_cancel(*_args, **_kwargs):
+        cancel_event.set()
+        return True
+
+    monkeypatch.setattr(sorter, "are_files_duplicates", compare_then_cancel)
+
+    result = sorter.sort_directory(
+        str(tmp_path), silent=True, cancel_flag=cancel_event
+    )
+
+    assert result == (0, 0, 0, 0)
+    assert source.read_bytes() == b"same"
+    assert destination.read_bytes() == b"same"
+    assert not (tmp_path / "sort_log.json").exists()
+    assert not (tmp_path / ".SmartSorterPro_Quarantine").exists()
+
+def test_cancel_during_file_moves_keeps_recoverable_journal(tmp_path, monkeypatch):
+    import threading
+
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    first.write_text("first", encoding="utf-8")
+    second.write_text("second", encoding="utf-8")
+    cancel_event = threading.Event()
+    config = {
+        "extensions": {"Docs": [".txt"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": False},
+        "protect_projects": False,
+    }
+    monkeypatch.setattr(sorter, "get_config", lambda: config)
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _path: False)
+
+    real_move = sorter.move_file
+    moved_once = False
+
+    def move_then_cancel(src, dest):
+        nonlocal moved_once
+        real_move(src, dest)
+        if not moved_once:
+            moved_once = True
+            cancel_event.set()
+
+    monkeypatch.setattr(sorter, "move_file", move_then_cancel)
+
+    result = sorter.sort_directory(
+        str(tmp_path), silent=True, cancel_flag=cancel_event
+    )
+
+    assert result[0] == 1
+    assert result[1] == 0
+    log_path = tmp_path / "sort_log.json"
+    assert log_path.exists()
+    journal = json.loads(log_path.read_text(encoding="utf-8"))
+    assert len(journal["moves"]) == 2
+
+    undo_result = undo.undo_sorting(str(tmp_path))
+
+    assert undo_result == (1, 0)
+    assert first.read_text(encoding="utf-8") == "first"
+    assert second.read_text(encoding="utf-8") == "second"
+    assert not log_path.exists()

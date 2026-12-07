@@ -95,11 +95,13 @@ SEMANTIC_PATTERNS: dict[str, list[dict]] = {
         },
         {
             "patterns": [
-                r"meme", r"мем", r"gif", r"tumblr", r"pinterest",
-                r"instagram", r"insta",
+                r"(?<![а-яёa-z0-9])(?:meme|мем)(?![а-яёa-z0-9])",
+                r"(?<![a-z0-9])(?:tumblr|pinterest|instagram|insta)(?![a-z0-9])",
             ],
             "subfolder": "Мемы_Соцсети",
-            "priority": 40,
+            # Explicit social-platform names are more specific than generic
+            # video words such as "export" or "render".
+            "priority": 55,
         },
     ],
     "Video_Source": [

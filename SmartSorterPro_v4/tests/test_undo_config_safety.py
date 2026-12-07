@@ -232,3 +232,46 @@ def test_undo_filesystem_failure_preserves_destination_and_recovery_journal(
     assert journal["failed"][0]["src"] == "payload.txt"
     assert "simulated filesystem denial" in journal["failed"][0]["error"]
 
+def test_config_validation_sanitizes_invalid_nested_values(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "extensions": {"Docs": "not-a-list", "Custom": [".custom", None]},
+        "folder_aliases": {"Images_Web": [None, "Images"]},
+        "name_patterns": {"Docs": ["invoice", 17]},
+        "ai_classification": {"use_content_signatures": "false"},
+        "monitoring": {"use_watchdog": 1, "poll_interval_ms": "very fast"},
+        "dedup": {"sample_size_mb": 0, "hash_algorithm": "sha256"},
+        "protect_projects": "false",
+        "unknown_future_setting": {"enabled": True},
+    }), encoding="utf-8")
+    monkeypatch.setattr(config_loader, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(config_loader, "_config_cache", None)
+
+    loaded = config_loader.get_config()
+
+    assert loaded["extensions"]["Docs"] == config_loader.DEFAULT_CONFIG["extensions"]["Docs"]
+    assert loaded["extensions"]["Custom"] == [".custom"]
+    assert loaded["folder_aliases"]["Images_Web"] == config_loader.DEFAULT_CONFIG["folder_aliases"]["Images_Web"]
+    assert loaded["name_patterns"]["Docs"] == config_loader.DEFAULT_CONFIG["name_patterns"]["Docs"]
+    assert loaded["ai_classification"]["use_content_signatures"] is True
+    assert loaded["monitoring"]["use_watchdog"] is False
+    assert loaded["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
+    assert loaded["dedup"]["sample_size_mb"] == config_loader.DEFAULT_CONFIG["dedup"]["sample_size_mb"]
+    assert loaded["dedup"]["hash_algorithm"] == "blake2b"
+    assert loaded["protect_projects"] is True
+    assert loaded["unknown_future_setting"] == {"enabled": True}
+
+
+def test_save_config_persists_validated_configuration(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_loader, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(config_loader, "_config_cache", None)
+
+    assert config_loader.save_config({
+        "monitoring": {"poll_interval_ms": "fast"},
+        "dedup": {"sample_size_mb": -1},
+    })
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
+    assert saved["dedup"]["sample_size_mb"] == config_loader.DEFAULT_CONFIG["dedup"]["sample_size_mb"]

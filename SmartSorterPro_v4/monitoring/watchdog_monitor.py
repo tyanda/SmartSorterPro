@@ -25,10 +25,16 @@ except ImportError:
 class SortEventHandler(FileSystemEventHandler):
     """Debounce событий файловой системы с безопасной остановкой таймеров."""
 
-    def __init__(self, sort_callback: Callable[[str], None], lock: threading.Lock):
+    def __init__(
+        self,
+        sort_callback: Callable[[str], None],
+        lock: threading.Lock,
+        watch_path: str | None = None,
+    ):
         super().__init__()
         self._sort_callback = sort_callback
         self._lock = lock
+        self._watch_path = os.path.abspath(watch_path) if watch_path else None
         self._debounce_timers: dict[str, threading.Timer] = {}
         self._timers_lock = threading.Lock()
         self._stopped = False
@@ -40,6 +46,11 @@ class SortEventHandler(FileSystemEventHandler):
     def on_modified(self, event):
         if not event.is_directory:
             self._debounce_and_sort(event.src_path)
+
+    def on_moved(self, event):
+        """Обрабатывает перемещение файла, включая запись в наблюдаемую папку."""
+        if not event.is_directory:
+            self._debounce_and_sort(event.dest_path)
 
     def _debounce_and_sort(self, src_path: str):
         with self._timers_lock:
@@ -69,7 +80,12 @@ class SortEventHandler(FileSystemEventHandler):
                 retry.start()
                 return
         try:
-            directory = src_path if os.path.isdir(src_path) else os.path.dirname(src_path)
+            # Non-recursive observer watches one directory. A move destination
+            # can be inside a child category; always re-scan the watched root,
+            # never accidentally sort that child directory as a new root.
+            directory = self._watch_path or (
+                src_path if os.path.isdir(src_path) else os.path.dirname(src_path)
+            )
             self._sort_callback(directory)
         except Exception:
             logger.exception("Ошибка сортировки из watchdog")
@@ -112,7 +128,7 @@ class WatchdogMonitor:
             return
         if not os.path.isdir(path):
             raise NotADirectoryError(path)
-        handler = SortEventHandler(self._sort_callback, self._lock)
+        handler = SortEventHandler(self._sort_callback, self._lock, watch_path=path)
         observer = Observer()
         observer.schedule(handler, path, recursive=False)
         try:

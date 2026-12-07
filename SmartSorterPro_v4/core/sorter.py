@@ -365,11 +365,19 @@ def sort_directory(
         if progress_callback and idx % 20 == 0 and total > 0:
             progress_callback(idx / total * 0.3)  # 30% на фазу анализа
 
+    # До публикации журнала отмена безопасна: файловая система ещё не менялась.
+    if cancel_flag and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return moved_count, error_count, skipped_count, duplicate_count
+
     # Фаза 2: Группировка по конфликтам имён
     conflicts = {}
     ready_to_move = []
 
     for task in move_tasks:
+        if cancel_flag and cancel_flag.is_set():
+            logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+            return moved_count, error_count, skipped_count, duplicate_count
         try:
             task["dest_dir"] = safe_join_under_root(
                 directory_path, *task["dest_parts"]
@@ -399,10 +407,12 @@ def sort_directory(
                 return t, "rename"
 
             # Используем многоуровневый fingerprint
-            if are_files_duplicates(src, dest, sample_size):
+            is_duplicate = are_files_duplicates(src, dest, sample_size, cancel_flag)
+            if cancel_flag and cancel_flag.is_set():
+                return t, "cancelled"
+            if is_duplicate:
                 return t, "delete"
-            else:
-                return t, "rename"
+            return t, "rename"
         except Exception:
             return t, "error"
 
@@ -417,6 +427,8 @@ def sort_directory(
             total_futures = len(future_to_task)
             for future in as_completed(future_to_task):
                 if cancel_flag and cancel_flag.is_set():
+                    for pending_future in future_to_task:
+                        pending_future.cancel()
                     break
 
                 t, action = future.result()
@@ -465,7 +477,7 @@ def sort_directory(
                         moved_count += 1
                         if not silent:
                             logger.info(
-                                "%sБудет удален (дубликат): %s",
+                                "%sБудет перемещен в карантин (дубликат): %s",
                                 prefix,
                                 t["item_name"],
                             )
@@ -488,8 +500,17 @@ def sort_directory(
                             t["item_name"],
                             os.path.basename(new_dest),
                         )
+                elif action == "cancelled":
+                    # The worker observed cancellation while fingerprinting.
+                    continue
                 else:
                     error_count += 1
+
+    # Проверяем отмену после завершения чтения конфликтов. Потоки fingerprint
+    # не меняют файлы; при отмене весь неполный план можно безопасно отбросить.
+    if cancel_flag and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return moved_count, error_count, skipped_count, duplicate_count
 
     # Журналируем план до изменений: после сбоя Undo сможет проверить пути.
     if not dry_run and (ready_to_move or duplicate_tasks):
