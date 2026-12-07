@@ -105,3 +105,130 @@ def test_config_merge_rejects_invalid_nested_types():
     assert merged["extensions"] == config_loader.DEFAULT_CONFIG["extensions"]
     assert merged["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
     assert merged["unknown_future_setting"] == {"enabled": True}
+
+
+@pytest.mark.parametrize("moves", [
+    [None],
+    [["only-one-path"]],
+    [["src", "dest", "extra"]],
+    [[1, "dest"]],
+    [["src", None]],
+])
+def test_undo_rejects_malformed_move_records_before_moving(tmp_path, moves):
+    root = tmp_path
+    destination = root / "Sorted" / "payload.txt"
+    destination.parent.mkdir()
+    destination.write_text("keep", encoding="utf-8")
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({"moves": moves, "failed": []}), encoding="utf-8")
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert destination.read_text(encoding="utf-8") == "keep"
+    assert log.exists()
+
+
+def test_undo_keeps_missing_source_and_destination_in_journal(tmp_path):
+    root = tmp_path
+    log = root / "sort_log.json"
+    log.write_text(
+        json.dumps({"moves": [["missing.txt", "Sorted/missing.txt"]], "failed": []}),
+        encoding="utf-8",
+    )
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert log.exists()
+    assert json.loads(log.read_text(encoding="utf-8"))["moves"] == [
+        ["missing.txt", "Sorted/missing.txt"]
+    ]
+
+
+def test_undo_does_not_count_unmoved_planned_entry_as_restored(tmp_path):
+    root = tmp_path
+    source = root / "first.txt"
+    destination = root / "Sorted" / "first.txt"
+    destination.parent.mkdir()
+    destination.write_text("moved", encoding="utf-8")
+    second_source = root / "second.txt"
+    second_source.write_text("not moved", encoding="utf-8")
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({
+        "moves": [
+            ["first.txt", "Sorted/first.txt"],
+            ["second.txt", "Sorted/second.txt"],
+        ],
+        "failed": [],
+    }), encoding="utf-8")
+
+    assert undo.undo_sorting(str(root)) == (1, 0)
+    assert source.read_text(encoding="utf-8") == "moved"
+    assert second_source.read_text(encoding="utf-8") == "not moved"
+    assert not destination.exists()
+    assert not log.exists()
+
+
+def test_undo_rechecks_symlink_after_initial_validation(tmp_path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    internal = root / "internal"
+    internal.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_payload = outside / "payload.txt"
+    outside_payload.write_text("must stay outside", encoding="utf-8")
+    internal_payload = internal / "payload.txt"
+    internal_payload.write_text("sorted copy", encoding="utf-8")
+    link = root / "Sorted"
+    try:
+        link.symlink_to(internal, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({
+        "moves": [["payload.txt", "Sorted/payload.txt"]],
+        "failed": [],
+    }), encoding="utf-8")
+
+    real_resolve = undo._resolve_journal_path
+    calls = 0
+
+    def swap_after_initial_validation(base, relative):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            link.unlink()
+            link.symlink_to(outside, target_is_directory=True)
+        return real_resolve(base, relative)
+
+    monkeypatch.setattr(undo, "_resolve_journal_path", swap_after_initial_validation)
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert outside_payload.read_text(encoding="utf-8") == "must stay outside"
+    assert internal_payload.read_text(encoding="utf-8") == "sorted copy"
+    assert log.exists()
+
+
+def test_undo_filesystem_failure_preserves_destination_and_recovery_journal(
+    tmp_path, monkeypatch
+):
+    root = tmp_path
+    destination = root / "Sorted" / "payload.txt"
+    destination.parent.mkdir()
+    destination.write_text("recover me", encoding="utf-8")
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({
+        "moves": [["payload.txt", "Sorted/payload.txt"]],
+        "failed": [],
+    }), encoding="utf-8")
+
+    def fail_move(_src, _dest):
+        raise PermissionError("simulated filesystem denial")
+
+    monkeypatch.setattr(undo, "move_file", fail_move)
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+    assert destination.read_text(encoding="utf-8") == "recover me"
+    journal = json.loads(log.read_text(encoding="utf-8"))
+    assert journal["moves"] == [["payload.txt", "Sorted/payload.txt"]]
+    assert journal["failed"][0]["src"] == "payload.txt"
+    assert "simulated filesystem denial" in journal["failed"][0]["error"]
+
