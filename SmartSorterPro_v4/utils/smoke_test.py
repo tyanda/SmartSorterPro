@@ -20,6 +20,8 @@ def run_smoke_test() -> int:
     extensions = config.get("extensions")
     if not isinstance(extensions, dict) or not extensions:
         raise RuntimeError("The packaged configuration has no usable file categories")
+    # The smoke folder is disposable and intentionally outside project protection.
+    config["protect_projects"] = False
 
     # Exercise the actual filesystem workflow using only a disposable directory.
     with TemporaryDirectory(prefix="SmartSorterPro-Smoke-") as temp_dir:
