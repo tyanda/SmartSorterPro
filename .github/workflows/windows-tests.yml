@@ -46,8 +46,10 @@ jobs:
       - name: Smoke test packaged executable
         shell: pwsh
         run: |
-          & .\\dist\\SmartSorterPro.exe --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "Packaged EXE smoke test failed: $LASTEXITCODE" }
+          $exe = Join-Path (Get-Location) "dist\\SmartSorterPro.exe"
+          $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Packaged EXE smoke test failed: $($process.ExitCode)" }
+          Write-Host "Packaged EXE smoke test passed."
 
       - name: Install, smoke-test, and uninstall package
         shell: pwsh
@@ -73,8 +75,8 @@ jobs:
 
           $installedExe = Join-Path $installDir "SmartSorterPro.exe"
           if (!(Test-Path $installedExe)) { throw "Installed EXE was not found" }
-          & $installedExe --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "Installed EXE smoke test failed: $LASTEXITCODE" }
+          $installedProcess = Start-Process -FilePath $installedExe -ArgumentList @("--smoke-test") -Wait -PassThru
+          if ($installedProcess.ExitCode -ne 0) { throw "Installed EXE smoke test failed: $($installedProcess.ExitCode)" }
 
           $uninstaller = Join-Path $installDir "unins000.exe"
           if (!(Test-Path $uninstaller)) { throw "Uninstaller was not created" }
