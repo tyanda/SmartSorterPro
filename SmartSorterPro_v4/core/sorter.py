@@ -473,7 +473,7 @@ def sort_directory(
                         moved_count += 1
                         if not silent:
                             logger.info(
-                                "%sБудет удален (дубликат): %s",
+                                "%sБудет перемещен в карантин (дубликат): %s",
                                 prefix,
                                 t["item_name"],
                             )
