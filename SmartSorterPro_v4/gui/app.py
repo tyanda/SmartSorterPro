@@ -8,6 +8,7 @@
 import logging
 import os
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -181,9 +182,9 @@ class SmartSorterApp(ctk.CTk):
 
         self.stats_labels = {}
         stats_data = [
-            ("files", "📁 Найдено файлов: 0"),
+            ("files", "📁 Файлов в папке: 0"),
             ("duplicates", "📦 Дубликатов: 0"),
-            ("freed", "💾 Освобождено: 0 Б"),
+            ("errors", "⚠ Ошибок: 0"),
             ("speed", "⚡ Скорость: 0 файлов/сек"),
         ]
         for i, (key, text) in enumerate(stats_data):
@@ -383,24 +384,15 @@ class SmartSorterApp(ctk.CTk):
             self.btn_cancel.configure(state="disabled")
 
     def update_stats(
-        self, files: int = 0, duplicates: int = 0, freed_bytes: int = 0, speed: float = 0
+        self, files: int = 0, duplicates: int = 0, errors: int = 0, speed: float = 0
     ):
-        """Обновляет блок статистики."""
-        self.stats_labels["files"].configure(text=f"📁 Найдено файлов: {files}")
+        """Обновляет измеряемую статистику текущего прохода."""
+        self.stats_labels["files"].configure(text=f"📁 Файлов в папке: {files}")
         self.stats_labels["duplicates"].configure(text=f"📦 Дубликатов: {duplicates}")
-
-        # Форматирование размера
-        if freed_bytes >= 1024**3:
-            freed_str = f"{freed_bytes / 1024**3:.1f} ГБ"
-        elif freed_bytes >= 1024**2:
-            freed_str = f"{freed_bytes / 1024**2:.1f} МБ"
-        elif freed_bytes >= 1024:
-            freed_str = f"{freed_bytes / 1024:.1f} КБ"
-        else:
-            freed_str = f"{freed_bytes} Б"
-        self.stats_labels["freed"].configure(text=f"💾 Освобождено: {freed_str}")
-
-        self.stats_labels["speed"].configure(text=f"⚡ Скорость: {speed:.0f} файлов/сек")
+        self.stats_labels["errors"].configure(text=f"⚠ Ошибок: {errors}")
+        self.stats_labels["speed"].configure(
+            text=f"⚡ Скорость: {speed:.1f} файлов/сек"
+        )
 
     def _try_acquire_sort_lock(self) -> bool:
         """Пытается захватить блокировку сортировки."""
@@ -463,7 +455,15 @@ class SmartSorterApp(ctk.CTk):
     def _run_sorting(self, path: str, dry_run: bool):
         """Запускает сортировку и обновляет UI по завершению."""
         try:
-            start_time = threading.get_ident()
+            start_time = time.perf_counter()
+            try:
+                with os.scandir(path) as entries:
+                    files_found = sum(
+                        1 for entry in entries if entry.is_file(follow_symlinks=True)
+                    )
+            except OSError as scan_error:
+                logger.warning("Не удалось подсчитать файлы перед сортировкой: %s", scan_error)
+                files_found = 0
 
             def update_progress(val):
                 if not self._closing:
@@ -477,10 +477,13 @@ class SmartSorterApp(ctk.CTk):
                 cancel_flag=self.cancel_event,
             )
 
-            # Обновляем статистику только пока окно открыто; completion callback
-            # всегда выполняется, чтобы освободить sorting_lock перед закрытием.
+            # Карантин перемещает файлы внутри выбранной папки, поэтому не
+            # заявляем об освобождении места. Скорость измеряется по времени прохода.
+            elapsed = max(time.perf_counter() - start_time, 0.001)
+            speed = files_found / elapsed
+            # Completion callback всегда выполняется, чтобы освободить sorting_lock.
             if not self._closing:
-                self.after(0, self.update_stats, moved, duplicates, 0, 0)
+                self.after(0, self.update_stats, files_found, duplicates, errors, speed)
             self.after(0, self._sorting_done, moved, errors, skipped, duplicates, dry_run)
         except Exception as e:
             logger.error("Критическая ошибка при обработке: %s", e)
@@ -500,7 +503,7 @@ class SmartSorterApp(ctk.CTk):
                 "Анализ завершен",
                 f"Результаты предварительного анализа:\n\n"
                 f"Будет перемещено файлов: {moved}\n"
-                f"Дубликатов: {duplicates}\n"
+                f"Дубликатов (планируется переместить в карантин): {duplicates}\n"
                 f"Пропущено: {skipped}\n"
                 f"Ошибок моделирования: {errors}\n\n"
                 f"Детали смотрите в журнале операций.",
@@ -512,7 +515,7 @@ class SmartSorterApp(ctk.CTk):
                 messagebox.showwarning(
                     "Сортировка с ошибками",
                     f"Перемещено: {moved}\n"
-                    f"Дубликатов удалено: {duplicates}\n"
+                    f"Дубликатов перемещено в карантин: {duplicates}\n"
                     f"Ошибок: {errors}\n"
                     f"Пропущено: {skipped}\n\n"
                     f"Подробности в журнале операций.",
@@ -522,7 +525,7 @@ class SmartSorterApp(ctk.CTk):
                     "Успех",
                     f"Сортировка завершена!\n"
                     f"Перемещено файлов: {moved}\n"
-                    f"Дубликатов удалено: {duplicates}\n"
+                    f"Дубликатов перемещено в карантин: {duplicates}\n"
                     f"Пропущено (нет категории): {skipped}",
                 )
             else:
