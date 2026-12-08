@@ -345,8 +345,14 @@ class SmartSorterApp(ctk.CTk):
             logger.error("Ошибка Drag & Drop: %s", exc)
 
     def _setup_logging(self):
-        """Подключает логгер к GUI."""
+        """Подключает INFO-логи приложения к GUI."""
+        # INFO is required for per-file analysis and sorting details.
+        # Set the application logger explicitly: the root logger's default
+        # WARNING level would otherwise discard these records before handlers.
+        logger.setLevel(logging.INFO)
+
         self.log_handler = TextHandler(self.textbox_logs)
+        self.log_handler.setLevel(logging.INFO)
         self.log_handler.setFormatter(
             logging.Formatter(
                 "%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"
