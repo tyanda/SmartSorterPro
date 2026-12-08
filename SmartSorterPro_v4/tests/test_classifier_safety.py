@@ -106,8 +106,8 @@ def test_higher_priority_semantic_rule_wins_when_multiple_rules_match():
 @pytest.mark.parametrize(
     ("filename", "category"),
     [
-        ("IMG_2026-12-08.jpg", "Photos_RAW"),
-        ("scan_08.12.2026.pdf", "Photos_RAW"),
+        ("vacation_2026-12-08.jpg", "Photos_RAW"),
+        ("scan_08.12.2026.png", "Photos_RAW"),
         ("report_2026-12.pdf", "Docs"),
     ],
 )
@@ -116,6 +116,29 @@ def test_date_classifier_recognizes_supported_date_shapes(filename, category):
         "category": category,
         "subfolder": None,
     }
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "Документ_2026-12-08.txt",
+        "scan_08.12.2026.pdf",
+        "audio_2026-12-08.wav",
+        "video_2026-12-08.mp4",
+        "backup_2026-12.zip",
+    ],
+)
+def test_date_alone_does_not_route_nonmatching_file_types_to_photos(filename):
+    assert classify_by_date_pattern(filename) is None
+
+
+def test_dated_text_document_falls_through_to_document_extension(tmp_path):
+    path = tmp_path / "Документ_2026-12-08.txt"
+    path.write_text("plain text document", encoding="utf-8")
+
+    result = ai_classify(path.name, str(path), {})
+
+    assert result is None
 
 
 @pytest.mark.parametrize(
