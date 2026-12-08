@@ -164,3 +164,41 @@ def test_watchdog_moved_event_rescans_watched_root_not_destination_folder(
     handler.stop()
 
     assert calls == [str(tmp_path)]
+
+def test_gui_logging_displays_info_records(monkeypatch):
+    from types import SimpleNamespace
+    import gui.app as app_module
+
+    displayed = []
+
+    class FakeTextbox:
+        def after(self, _delay, callback, *args):
+            callback(*args)
+
+        def winfo_exists(self):
+            return True
+
+        def configure(self, **_kwargs):
+            pass
+
+        def insert(self, _where, message):
+            displayed.append(message)
+
+        def index(self, _where):
+            return "2.0"
+
+        def see(self, _where):
+            pass
+
+    app = SimpleNamespace(textbox_logs=FakeTextbox())
+    previous_level = app_module.logger.level
+
+    try:
+        SmartSorterApp._setup_logging(app)
+        app_module.logger.info("analysis detail visible")
+        assert any("analysis detail visible" in line for line in displayed)
+    finally:
+        app_module.logger.removeHandler(app.log_handler)
+        app.log_handler.close()
+        app_module.logger.setLevel(previous_level)
+
