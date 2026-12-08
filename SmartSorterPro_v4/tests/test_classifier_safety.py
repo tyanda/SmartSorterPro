@@ -91,10 +91,10 @@ def test_riff_signatures_use_container_subtype_offset(tmp_path):
 
 
 def test_custom_name_patterns_require_token_boundaries(tmp_path):
-    path = tmp_path / "installer_report.exe"
+    path = tmp_path / "installer.exe"
     path.write_bytes(b"MZ")
     settings = {"use_semantic_patterns": False, "use_date_patterns": False, "use_content_signatures": False}
-    assert ai_classify(path.name, str(path), {"Docs": ["report"]}, settings) is None
+    assert ai_classify(path.name, str(path), {"Docs": ["install"]}, settings) is None
     path = tmp_path / "annual_report.pdf"
     path.write_bytes(b"")
     assert ai_classify(path.name, str(path), {"Docs": ["report"]}, settings) == {"category": "Docs", "subfolder": None}
