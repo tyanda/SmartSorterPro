@@ -79,6 +79,7 @@ def test_social_semantic_rule_matches_explicit_platform_token():
         ("invoice_2026_12.pdf", "Docs", "Счета", 85),
         ("IMG_2026_12_08.jpg", "Photos_RAW", None, 50),
         ("TYANDA_Master_Mix_122.wav", "Audio_Pro", "Проекты", 50),
+        ("Проект_музыки.wav", "Audio_Pro", "Проекты", 50),
         ("backup_2026_12.zip", "Archives", "Бэкапы", 50),
         ("manual_windows.pdf", "EBooks", "Учебная", 45),
     ],
@@ -177,3 +178,26 @@ def test_semantic_rule_precedes_content_signature_when_both_match(tmp_path):
         "subfolder": "Счета",
         "priority": 85,
     }
+
+def test_music_project_name_beats_generic_archive_project_pattern(tmp_path):
+    path = tmp_path / "Проект_музыки.wav"
+    path.write_bytes(b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20)
+
+    result = ai_classify(path.name, str(path), {})
+
+    assert result == {
+        "category": "Audio_Pro",
+        "subfolder": "Проекты",
+        "priority": 50,
+    }
+
+
+def test_generic_project_zip_remains_an_archive():
+    result = classify_by_semantic_pattern("Проект_резервной_копии.zip")
+
+    assert result == {
+        "category": "Archives",
+        "subfolder": "Проекты",
+        "priority": 45,
+    }
+
