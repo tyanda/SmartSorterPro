@@ -7,7 +7,7 @@
 - [x] T-005 Add root agent entry point and Copilot repository instructions.
 - [x] T-006 Add path-specific Python, test, and Markdown instructions.
 - [x] T-007 Add AI project context and SPEC/PLAN/TASKS.
-- [ ] T-008 Verify resulting commit, changed paths, frontmatter, links, and branch HEAD after publication.
+- [x] T-008 Verify resulting commit, changed paths, frontmatter, links, and branch HEAD after publication.
 - [ ] T-009 Validate actual Copilot References in the user's VS Code environment (requires local client).
 
 ## Scope guard
