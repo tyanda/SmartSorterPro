@@ -1,6 +1,7 @@
 """Мониторинг директории через polling с корректной отменой Tkinter after-job."""
 
 import logging
+import os
 import threading
 from typing import Callable, Optional
 
@@ -20,6 +21,7 @@ class PollMonitor:
         self._after_cancel_func: Optional[Callable] = None
         self._path = ""
         self._interval_ms = 5000
+        self._last_snapshot = None
 
     def set_scheduler(self, after_func: Callable, after_cancel_func: Optional[Callable] = None):
         """Устанавливает root.after и root.after_cancel."""
@@ -42,6 +44,7 @@ class PollMonitor:
             self._is_monitoring = True
             self._path = path
             self._interval_ms = max(250, int(interval_ms))
+            self._last_snapshot = None
         logger.info("Запущено слежение за папкой: %s (интервал: %d мс)", path, self._interval_ms)
         self._run_loop()
 
@@ -70,6 +73,21 @@ class PollMonitor:
                 elif job and self._after_cancel_func:
                     self._after_cancel_func(job)
 
+    @staticmethod
+    def _snapshot(path: str):
+        """Return a cheap metadata snapshot; never reads file contents."""
+        try:
+            with os.scandir(path) as entries:
+                return tuple(sorted(
+                    (entry.name, entry.is_dir(follow_symlinks=False),
+                     entry.stat(follow_symlinks=False).st_size,
+                     entry.stat(follow_symlinks=False).st_mtime_ns)
+                    for entry in entries
+                ))
+        except OSError as exc:
+            logger.debug("Не удалось получить polling snapshot: %s", exc)
+            return None
+
     def _try_sort(self, path: str):
         # Serialize the stop check with lock acquisition. After stop() returns,
         # no new worker can acquire the callback lock behind the GUI close check.
@@ -81,7 +99,13 @@ class PollMonitor:
             logger.debug("Polling: сортировка уже выполняется, текущий цикл пропущен")
             return
         try:
+            before = self._snapshot(path)
+            if before is not None and self._last_snapshot == before:
+                return
             self._sort_callback(path)
+            after = self._snapshot(path)
+            if after is not None:
+                self._last_snapshot = after
         except Exception as exc:
             logger.exception("Ошибка polling мониторинга: %s", exc)
         finally:

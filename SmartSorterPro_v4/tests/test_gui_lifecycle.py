@@ -164,3 +164,36 @@ def test_watchdog_moved_event_rescans_watched_root_not_destination_folder(
     handler.stop()
 
     assert calls == [str(tmp_path)]
+
+
+
+def test_worker_threads_are_non_daemon_and_start_failure_releases_lock(monkeypatch):
+    import threading
+
+    class FakeProgress:
+        def stop(self): pass
+        def set(self, _value): pass
+
+    class FakeApp:
+        _closing = False
+        def __init__(self):
+            self.sorting_lock = threading.Lock()
+            self.sorting_lock.acquire()
+            self.sorting_in_progress = True
+            self.progress_bar = FakeProgress()
+            self.state = None
+        def _release_sort_lock(self):
+            self.sorting_in_progress = False
+            self.sorting_lock.release()
+        def set_gui_state(self, state): self.state = state
+
+    class FailedThread:
+        def __init__(self, *, target, args, daemon): assert daemon is False
+        def start(self): raise RuntimeError("thread start denied")
+
+    monkeypatch.setattr("gui.app.threading.Thread", FailedThread)
+    monkeypatch.setattr("gui.app.messagebox.showerror", lambda *args: None)
+    app = FakeApp()
+    assert SmartSorterApp._start_worker(app, lambda: None, ()) is False
+    assert not app.sorting_lock.locked()
+    assert app.state == "normal"

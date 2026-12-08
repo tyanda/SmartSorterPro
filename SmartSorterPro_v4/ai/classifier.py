@@ -200,16 +200,16 @@ CONTENT_SIGNATURES: list[dict] = [
     {"name": "PNG", "bytes": [b"\x89PNG"], "offset": 0, "category": "Images_Web", "subfolder": None},
     {"name": "JPEG", "bytes": [b"\xff\xd8\xff"], "offset": 0, "category": "Images_Web", "subfolder": None},
     {"name": "GIF", "bytes": [b"GIF8"], "offset": 0, "category": "Images_Web", "subfolder": None},
-    {"name": "WEBP", "bytes": [b"RIFF", b"WEBP"], "offset": 0, "category": "Images_Web", "subfolder": None},
+    {"name": "WEBP", "bytes": [b"RIFF", b"WEBP"], "offsets": [0, 8], "category": "Images_Web", "subfolder": None},
     {"name": "BMP", "bytes": [b"BM"], "offset": 0, "category": "Images_Web", "subfolder": None},
-    {"name": "MP4", "bytes": [b"\x00\x00\x00\x18ftypmp42", b"\x00\x00\x00\x1cftypmp42"], "offset": 0, "category": "Video_Source", "subfolder": None},
-    {"name": "AVI", "bytes": [b"RIFF", b"AVI "], "offset": 0, "category": "Video_Source", "subfolder": None},
+    {"name": "MP4", "bytes": [b"ftyp"], "offset": 4, "category": "Video_Source", "subfolder": None},
+    {"name": "AVI", "bytes": [b"RIFF", b"AVI "], "offsets": [0, 8], "category": "Video_Source", "subfolder": None},
     {"name": "MKV", "bytes": [b"\x1a\x45\xdf\xa3"], "offset": 0, "category": "Video_Source", "subfolder": None},
     {"name": "MP3", "bytes": [b"ID3"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
     {"name": "FLAC", "bytes": [b"fLaC"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
     {"name": "OGG", "bytes": [b"OggS"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
-    {"name": "WAV", "bytes": [b"RIFF", b"WAVE"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
-    {"name": "TIFF", "bytes": [b"MM\x00\x2a", b"II\x2a\x00"], "offset": 0, "category": "Photos_RAW", "subfolder": None},
+    {"name": "WAV", "bytes": [b"RIFF", b"WAVE"], "offsets": [0, 8], "category": "Audio_Pro", "subfolder": None},
+    {"name": "TIFF", "any_bytes": [b"MM\x00\x2a", b"II\x2a\x00"], "offset": 0, "category": "Photos_RAW", "subfolder": None},
     {"name": "EXE", "bytes": [b"MZ"], "offset": 0, "category": "Apps", "subfolder": None},
 ]
 
@@ -256,13 +256,18 @@ def classify_by_content_signature(file_path: str) -> Optional[dict]:
             pass
 
     for sig in CONTENT_SIGNATURES:
-        match = True
-        for i, expected_bytes in enumerate(sig["bytes"]):
-            offset = sig.get("offset", 0) + i * len(expected_bytes)
-            actual = header[offset : offset + len(expected_bytes)]
-            if actual != expected_bytes:
-                match = False
-                break
+        if "any_bytes" in sig:
+            offset = sig.get("offset", 0)
+            match = any(header[offset : offset + len(candidate)] == candidate for candidate in sig["any_bytes"])
+        else:
+            offsets = sig.get("offsets")
+            match = True
+            for i, expected_bytes in enumerate(sig["bytes"]):
+                offset = offsets[i] if offsets else sig.get("offset", 0) + i * len(expected_bytes)
+                actual = header[offset : offset + len(expected_bytes)]
+                if actual != expected_bytes:
+                    match = False
+                    break
 
         if match:
             logger.debug("Контент-сигнатура: %s → %s", sig["name"], sig["category"])
@@ -378,7 +383,7 @@ def ai_classify(filename: str, file_path: str, name_patterns: dict, settings: Op
     # Уровень 4: Паттерны из config.json
     name_lower = filename.lower()
     for category, patterns in name_patterns.items():
-        if any(p.lower() in name_lower for p in patterns):
+        if any(re.search(r"(?<![A-Za-zА-Яа-яЁё0-9])" + re.escape(p.lower()) + r"(?![A-Za-zА-Яа-яЁё0-9])", name_lower) for p in patterns):
             return {"category": category, "subfolder": None}
 
     return None

@@ -159,11 +159,13 @@ def test_undo_does_not_count_unmoved_planned_entry_as_restored(tmp_path):
         "failed": [],
     }), encoding="utf-8")
 
-    assert undo.undo_sorting(str(root)) == (1, 0)
+    assert undo.undo_sorting(str(root)) == (1, 1)
     assert source.read_text(encoding="utf-8") == "moved"
     assert second_source.read_text(encoding="utf-8") == "not moved"
     assert not destination.exists()
-    assert not log.exists()
+    journal = json.loads(log.read_text(encoding="utf-8"))
+    assert journal["moves"] == [["second.txt", "Sorted/second.txt"]]
+    assert "Неоднозначное состояние восстановления" in journal["failed"][-1]["error"]
 
 
 def test_undo_rechecks_symlink_after_initial_validation(tmp_path, monkeypatch):
@@ -275,3 +277,15 @@ def test_save_config_persists_validated_configuration(tmp_path, monkeypatch):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
     assert saved["dedup"]["sample_size_mb"] == config_loader.DEFAULT_CONFIG["dedup"]["sample_size_mb"]
+
+
+
+def test_config_rejects_unsafe_custom_category_and_alias(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"extensions": {"../outside": [".bad"], "Custom": [".ok"]}, "folder_aliases": {"Custom": ["../outside", "Safe"]}, "name_patterns": {"..": ["invoice"]}}), encoding="utf-8")
+    monkeypatch.setattr(config_loader, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(config_loader, "_config_cache", None)
+    loaded = config_loader.get_config()
+    assert "../outside" not in loaded["extensions"]
+    assert ".." not in loaded["name_patterns"]
+    assert loaded["folder_aliases"]["Custom"] == ["Safe"]

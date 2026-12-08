@@ -10,7 +10,7 @@
         "Photos_RAW": [".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".tiff", ".tif", ".heic"],
         "Images_Web": [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico"],
         "Video_Source": [".mp4", ".mov", ".mkv", ".avi", ".m4v", ".flv", ".webm", ".prores", ".mxf", ".srt", ".vtt"],
-        "Audio_Pro": [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".cue", ".flp", ".mid", ".midi", ".sf2"],
+        "Audio_Pro": [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".cue", ".mid", ".midi", ".sf2"],
         "Docs": [".txt", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".rtf", ".json", ".xml"],
         "Archives": [".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".img"],
         "Apps": [".exe", ".msi", ".cmd", ".vbs", ".bat"],
