@@ -396,3 +396,18 @@ def test_cancel_during_file_moves_keeps_recoverable_journal(tmp_path, monkeypatc
     assert first.read_text(encoding="utf-8") == "first"
     assert second.read_text(encoding="utf-8") == "second"
     assert not log_path.exists()
+
+
+
+def test_poll_monitor_skips_full_sort_when_directory_snapshot_is_unchanged(tmp_path):
+    from monitoring.poll_monitor import PollMonitor
+    calls = []
+    monitor = PollMonitor(calls.append)
+    monitor._is_monitoring = True
+    monitor._try_sort(str(tmp_path))
+    monitor._try_sort(str(tmp_path))
+    assert calls == [str(tmp_path)]
+    (tmp_path / "new.txt").write_text("new", encoding="utf-8")
+    monitor._try_sort(str(tmp_path))
+    assert calls == [str(tmp_path), str(tmp_path)]
+    monitor.stop()

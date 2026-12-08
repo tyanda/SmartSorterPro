@@ -66,3 +66,35 @@ def test_social_semantic_rule_matches_explicit_platform_token():
         "subfolder": "Мемы_Соцсети",
         "priority": 55,
     }
+
+
+
+def test_mp4_alternative_ftyp_brand_is_recognized(tmp_path):
+    path = tmp_path / "extensionless"
+    path.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 20)
+    assert classify_by_content_signature(str(path)) == {"category": "Video_Source", "subfolder": None}
+
+
+def test_tiff_byte_order_variants_are_alternatives(tmp_path):
+    for name, header in (("big", b"MM\x00\x2a"), ("little", b"II\x2a\x00")):
+        path = tmp_path / name
+        path.write_bytes(header + b"\x00" * 16)
+        assert classify_by_content_signature(str(path)) == {"category": "Photos_RAW", "subfolder": None}
+
+
+def test_riff_signatures_use_container_subtype_offset(tmp_path):
+    cases = {"image": (b"RIFF" + b"\x00" * 4 + b"WEBP", "Images_Web"), "audio": (b"RIFF" + b"\x00" * 4 + b"WAVE", "Audio_Pro"), "video": (b"RIFF" + b"\x00" * 4 + b"AVI ", "Video_Source")}
+    for name, (header, category) in cases.items():
+        path = tmp_path / name
+        path.write_bytes(header + b"\x00" * 16)
+        assert classify_by_content_signature(str(path))["category"] == category
+
+
+def test_custom_name_patterns_require_token_boundaries(tmp_path):
+    path = tmp_path / "installer.exe"
+    path.write_bytes(b"MZ")
+    settings = {"use_semantic_patterns": False, "use_date_patterns": False, "use_content_signatures": False}
+    assert ai_classify(path.name, str(path), {"Docs": ["install"]}, settings) is None
+    path = tmp_path / "annual_report.pdf"
+    path.write_bytes(b"")
+    assert ai_classify(path.name, str(path), {"Docs": ["report"]}, settings) == {"category": "Docs", "subfolder": None}

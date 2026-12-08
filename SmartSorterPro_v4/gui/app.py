@@ -410,6 +410,24 @@ class SmartSorterApp(ctk.CTk):
         self.sorting_in_progress = False
         self.sorting_lock.release()
 
+    def _start_worker(self, target, args) -> bool:
+        """Start a non-daemon worker and recover UI/lock state if start fails."""
+        worker = threading.Thread(target=target, args=args, daemon=False)
+        try:
+            worker.start()
+            return True
+        except Exception as exc:
+            logger.exception("Не удалось запустить фоновую операцию")
+            self._release_sort_lock()
+            if not self._closing:
+                self.progress_bar.stop()
+                self.progress_bar.set(0.0)
+                self.set_gui_state("normal")
+                messagebox.showerror("Ошибка запуска", f"Не удалось запустить операцию: {exc}")
+            else:
+                self._finish_close_when_idle()
+            return False
+
     def start_sorting_thread(self):
         """Запускает сортировку в фоновом потоке."""
         path = self.entry_path.get()
@@ -428,7 +446,7 @@ class SmartSorterApp(ctk.CTk):
         # Сохраняем путь
         save_last_directory(path)
 
-        threading.Thread(target=self._run_sorting, args=(path, False), daemon=True).start()
+        self._start_worker(self._run_sorting, (path, False))
 
     def start_analysis_thread(self):
         """Запускает анализ (dry-run) в фоновом потоке."""
@@ -445,7 +463,7 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
 
-        threading.Thread(target=self._run_sorting, args=(path, True), daemon=True).start()
+        self._start_worker(self._run_sorting, (path, True))
 
     def cancel_sorting(self):
         """Отменяет текущую сортировку."""
@@ -558,7 +576,7 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start()
 
-        threading.Thread(target=self._run_undo, args=(path,), daemon=True).start()
+        self._start_worker(self._run_undo, (path,))
 
     def _run_undo(self, path: str):
         """Запускает откат и обновляет UI."""

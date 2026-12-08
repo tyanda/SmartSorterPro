@@ -140,14 +140,12 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         try:
             abs_src = _resolve_journal_path(root, src)
             abs_dest = _resolve_journal_path(root, dest)
-            if not os.path.exists(abs_dest):
-                if os.path.exists(abs_src):
-                    moves.remove([src, dest])
-                    log_data["moves"], log_data["failed"] = moves, failures
-                    write_sort_log(log_path, log_data, allow_existing=True)
-                    # The destination is absent and the source still exists:
-                    # this planned move never happened, so it is not a restoration.
-                    continue
+            if not os.path.lexists(abs_dest):
+                if os.path.lexists(abs_src):
+                    raise FileExistsError(
+                        f"Неоднозначное состояние восстановления: источник существует, "
+                        f"а назначение отсутствует ({abs_src}). Запись сохранена для ручной проверки."
+                    )
                 raise FileNotFoundError(f"Файл назначения отсутствует: {abs_dest}")
             if os.path.lexists(abs_src):
                 raise FileExistsError(f"Исходный путь уже занят: {abs_src}")

@@ -13,6 +13,8 @@ import tempfile
 from copy import deepcopy
 from pathlib import Path
 
+from .path_utils import UnsafePathError, validate_path_component
+
 logger = logging.getLogger("SmartSorterPro")
 
 # В установленной сборке настройки хранятся в профиле пользователя.
@@ -36,7 +38,7 @@ DEFAULT_CONFIG = {
         "Photos_RAW": [".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".tiff", ".tif", ".heic"],
         "Images_Web": [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico"],
         "Video_Source": [".mp4", ".mov", ".mkv", ".avi", ".m4v", ".flv", ".webm", ".prores", ".mxf", ".srt", ".vtt"],
-        "Audio_Pro": [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".cue", ".flp", ".mid", ".midi", ".sf2"],
+        "Audio_Pro": [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".cue", ".mid", ".midi", ".sf2"],
         "Docs": [".txt", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".rtf", ".json", ".xml"],
         "Archives": [".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".img"],
         "Apps": [".exe", ".msi", ".cmd", ".vbs", ".bat"],
@@ -131,6 +133,11 @@ def _validate_config(config: dict) -> dict:
             if not valid_string(category):
                 logger.warning("В config.%s пропущена категория с некорректным именем", field)
                 continue
+            try:
+                validate_path_component(category)
+            except UnsafePathError:
+                logger.warning("В config.%s пропущена небезопасная категория: %r", field, category)
+                continue
             if not isinstance(values, list):
                 logger.warning("config.%s.%s должен быть списком; используется значение по умолчанию", field, category)
                 clean_map[category] = deepcopy(default_map.get(category, []))
@@ -143,6 +150,12 @@ def _validate_config(config: dict) -> dict:
                     invalid_items = True
                     continue
                 normalized = value.strip()
+                if field == "folder_aliases":
+                    try:
+                        validate_path_component(normalized)
+                    except UnsafePathError:
+                        invalid_items = True
+                        continue
                 if field == "extensions":
                     normalized = normalized.lower()
                     if not normalized.startswith("."):
@@ -162,7 +175,13 @@ def _validate_config(config: dict) -> dict:
         logger.warning("config.date_sort_categories должен быть списком строк; используются значения по умолчанию")
         validated["date_sort_categories"] = deepcopy(DEFAULT_CONFIG["date_sort_categories"])
     else:
-        validated["date_sort_categories"] = list(dict.fromkeys(item.strip() for item in date_categories))
+        safe_date_categories = []
+        for item in date_categories:
+            try:
+                safe_date_categories.append(validate_path_component(item.strip()))
+            except UnsafePathError:
+                logger.warning("Пропущена небезопасная категория даты: %r", item)
+        validated["date_sort_categories"] = list(dict.fromkeys(safe_date_categories))
 
     for section, bool_fields in {
         "ai_classification": (
