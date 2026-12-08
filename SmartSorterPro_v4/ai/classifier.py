@@ -128,7 +128,7 @@ SEMANTIC_PATTERNS: dict[str, list[dict]] = {
             "patterns": [
                 r"track", r"трек", r"master", r"мастер", r"mix",
                 r"микс", r"stem", r"стейм", r"beat", r"бит",
-                r"sample", r"сэмпл", r"loop", r"луп",
+                r"sample", r"сэмпл", r"loop", r"луп", r"музык",
             ],
             "subfolder": "Проекты",
             "priority": 50,
