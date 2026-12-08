@@ -124,8 +124,13 @@ def test_date_classifier_recognizes_supported_date_shapes(filename, category):
         ("unknown.bin", b"%PDF-1.7", "Docs"),
         ("image.data", b"\x89PNG\r\n\x1a\n", "Images_Web"),
         ("audio.data", b"ID3\x04\x00" + b"\x00" * 24, "Audio_Pro"),
-        ("video.data", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 20, "Video_Source"),
+        ("video-18.data", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 20, "Video_Source"),
+        ("video-1c.data", b"\x00\x00\x00\x1cftypmp42" + b"\x00" * 20, "Video_Source"),
         ("wave.data", b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20, "Audio_Pro"),
+        ("webp.data", b"RIFF" + b"\x00" * 4 + b"WEBP" + b"\x00" * 20, "Images_Web"),
+        ("avi.data", b"RIFF" + b"\x00" * 4 + b"AVI " + b"\x00" * 20, "Video_Source"),
+        ("tiff-be.data", b"MM\x00\x2a" + b"\x00" * 28, "Photos_RAW"),
+        ("tiff-le.data", b"II\x2a\x00" + b"\x00" * 28, "Photos_RAW"),
     ],
 )
 def test_content_signatures_classify_common_formats_without_trusting_extension(
