@@ -330,17 +330,34 @@ def classify_by_date_pattern(filename: str) -> Optional[dict]:
     Returns:
         dict с ключами 'category' и 'subfolder' или None
     """
-    # Паттерны дат в именах файлов
-    date_patterns = [
-        (r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])[-_\.](0[1-9]|[12]\d|3[01])", "Photos_RAW"),
-        (r"(0[1-9]|[12]\d|3[01])[-_\.](0[1-9]|1[0-2])[-_\.](19|20)\d{2}", "Photos_RAW"),
-        (r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])", "Docs"),
-    ]
+    # A date alone is not evidence that an arbitrary file is a photo.
+    # Restrict photo-date heuristics to image formats; otherwise a dated TXT/PDF
+    # can be routed into Photos_RAW before its content signature/extension is checked.
+    extension = os.path.splitext(filename)[1].lower()
+    image_extensions = {
+        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+        ".heic", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng",
+    }
+    document_extensions = {
+        ".pdf", ".txt", ".doc", ".docx", ".odt", ".rtf", ".xls", ".xlsx",
+        ".ods", ".csv", ".ppt", ".pptx",
+    }
 
     name_lower = filename.lower()
-    for pattern, category in date_patterns:
-        if re.search(pattern, name_lower):
-            return {"category": category, "subfolder": None}
+    photo_date_patterns = [
+        r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])[-_\.](0[1-9]|[12]\d|3[01])",
+        r"(0[1-9]|[12]\d|3[01])[-_\.](0[1-9]|1[0-2])[-_\.](19|20)\d{2}",
+    ]
+    if extension in image_extensions and any(
+        re.search(pattern, name_lower) for pattern in photo_date_patterns
+    ):
+        return {"category": "Photos_RAW", "subfolder": None}
+
+    # Year-month naming is a weak document hint, so apply it only to
+    # recognized document formats rather than audio/video/archive files.
+    document_date_pattern = r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])"
+    if extension in document_extensions and re.search(document_date_pattern, name_lower):
+        return {"category": "Docs", "subfolder": None}
 
     return None
 
