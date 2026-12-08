@@ -15,6 +15,10 @@ $SpecFile = Join-Path $V4Root "SmartSorterPro_v4.spec"
 $DistDir = Join-Path $ProjectRoot "dist"
 $BuildDir = Join-Path $ProjectRoot "build"
 $ExePath = Join-Path $DistDir "SmartSorterPro.exe"
+$VersionFile = Join-Path $ProjectRoot "VERSION"
+if (-not (Test-Path $VersionFile)) { throw "VERSION file not found." }
+$AppVersion = (Get-Content -LiteralPath $VersionFile -Raw).Trim()
+if ($AppVersion -notmatch "^\d+\.\d+\.\d+$") { throw "Invalid VERSION value: $AppVersion" }
 
 if (-not (Test-Path $SpecFile)) { throw "v4 PyInstaller spec not found: $SpecFile" }
 if (-not (Test-Path (Join-Path $V4Root "main.py"))) { throw "v4 entry point not found." }
@@ -61,9 +65,9 @@ if (-not $IsccPath) {
 }
 
 Write-Host "[3/3] Building installer..." -ForegroundColor Cyan
-& $IsccPath (Join-Path $ProjectRoot "installer.iss")
+& $IsccPath (Join-Path $ProjectRoot "installer.iss") "/DMyAppVersion=$AppVersion"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-$InstallerPath = Join-Path $ProjectRoot "Output\SmartSorterPro_Setup_v4.1.0.exe"
+$InstallerPath = Join-Path $ProjectRoot "Output\SmartSorterPro_Setup_v$AppVersion.exe"
 if (-not (Test-Path $InstallerPath)) { throw "Expected installer was not created: $InstallerPath" }
 $installerSizeMB = [math]::Round((Get-Item -LiteralPath $InstallerPath).Length / 1MB, 2)
 Write-Host "Created $InstallerPath ($installerSizeMB MB)" -ForegroundColor Green

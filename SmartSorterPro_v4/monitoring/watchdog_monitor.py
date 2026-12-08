@@ -5,6 +5,8 @@ import os
 import threading
 from typing import Callable
 
+from core.path_utils import is_reparse_point
+
 logger = logging.getLogger("SmartSorterPro")
 
 try:
@@ -126,7 +128,7 @@ class WatchdogMonitor:
         if self._observer is not None:
             logger.warning("Watchdog уже запущен")
             return
-        if not os.path.isdir(path):
+        if not os.path.isdir(path) or is_reparse_point(path):
             raise NotADirectoryError(path)
         handler = SortEventHandler(self._sort_callback, self._lock, watch_path=path)
         observer = Observer()

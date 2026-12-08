@@ -14,6 +14,7 @@ a = Analysis(
     binaries=[],
     datas=[
         (os.path.join(project_root, 'config.json'), '.'),
+        (os.path.abspath(os.path.join(project_root, '..', 'VERSION')), '.'),
     ],
     hiddenimports=[
         'PIL',

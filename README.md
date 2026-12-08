@@ -22,14 +22,15 @@ SmartSorterPro — настольное приложение для Windows, к�
 
 - Windows 10/11.
 - Python 3.10 или новее.
-- Пакеты перечислены в `SmartSorterPro_v4/requirements.txt`.
+- Диапазоны совместимости перечислены в `SmartSorterPro_v4/requirements.txt`; проверенный набор Windows CI закреплён в `SmartSorterPro_v4/requirements-lock.txt`.
+- Версия приложения, EXE и установщика берётся из корневого файла `VERSION`.
 
 ## Установка и запуск
 
 ```powershell
 git clone https://github.com/tyanda/SmartSorterPro.git
 Set-Location SmartSorterPro
-python -m pip install -r .\SmartSorterPro_v4\requirements.txt
+python -m pip install -r .\SmartSorterPro_v4\requirements-lock.txt
 python .\SmartSorterPro_v4\main.py
 ```
 
@@ -43,7 +44,8 @@ python .\SmartSorterPro_v4\main.py
 4. Не запускайте сортировку корня диска или общей папки с проектами без предварительного анализа.
 5. Категории, aliases и подпапки классификатора проходят проверку как отдельные компоненты пути; назначения, разрешающиеся за пределы выбранной папки, блокируются.
 6. Журнал Undo проверяется целиком до отката: абсолютные пути, traversal, системные имена и выход через symlink/reparse point блокируются; исходник должен быть файлом верхнего уровня, назначение — находиться в подпапке.
-7. Сортировщик обрабатывает только файлы непосредственно в выбранной папке; рекурсивной сортировки нет.
+7. Сортировщик обрабатывает только обычные файлы непосредственно в выбранной папке; исходные symlink и Windows reparse points пропускаются, корень через такую ссылку не принимается.
+8. Сортировка, автоматический мониторинг и Undo используют общую блокировку файловых операций.
 
 Project Protection включена по умолчанию. Она проверяет выбранную папку, родительские каталоги и непосредственные подпапки. Подробности — в [руководстве пользователя](docs/USER_GUIDE.md).
 
@@ -53,7 +55,7 @@ Project Protection включена по умолчанию. Она провер
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path .\SmartSorterPro_v4).Path
-uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSorterPro_v4\tests\test_project_protection.py .\SmartSorterPro_v4\tests\test_path_safety.py -q
+python -m pytest .\SmartSorterPro_v4\tests -q
 Remove-Item Env:\PYTHONPATH
 ```
 
@@ -64,6 +66,7 @@ GitHub Actions запускает компиляцию модулей и пол�
 - [Руководство пользователя](docs/USER_GUIDE.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Разработка и тестирование](docs/DEVELOPMENT.md)
+- [Ручная приёмка Windows 4.2.0](docs/verification/SMARTSORTERPRO_WINDOWS_MANUAL_ACCEPTANCE_4_2.md)
 - [Сборка и выпуск](docs/BUILD_RELEASE.md)
 - [Дорожная карта](docs/ROADMAP.md)
 

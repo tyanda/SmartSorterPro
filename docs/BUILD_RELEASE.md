@@ -7,7 +7,7 @@
 `dist/SmartSorterPro.exe`. Установщик Inno Setup собирается из корневого
 `installer.iss` и получает тот же EXE.
 
-Версия установщика сейчас задана как **4.1.0**. URL проекта:
+Версия приложения хранится в корневом файле VERSION (сейчас **4.2.0**). EXE, окно GUI и установщик используют это значение; build.ps1 передаёт версию в Inno Setup. URL проекта:
 `https://github.com/tyanda/SmartSorterPro`.
 
 ## Локальная сборка Windows
@@ -15,15 +15,14 @@
 Требуются:
 - Windows 10/11;
 - Python 3.10+;
-- зависимости приложения из `SmartSorterPro_v4/requirements.txt`;
+- проверенный набор Windows-зависимостей из `SmartSorterPro_v4/requirements-lock.txt`;
 - PyInstaller;
 - Inno Setup 6+ (если нужен установщик).
 
 Из корня репозитория:
 
 ```powershell
-python -m pip install -r .\SmartSorterPro_v4\requirements.txt
-python -m pip install pyinstaller
+python -m pip install -r .\SmartSorterPro_v4\requirements-lock.txt
 .\build.ps1
 ```
 
@@ -45,7 +44,7 @@ python -m pip install pyinstaller
 
 Результаты:
 - `dist/SmartSorterPro.exe`;
-- `Output/SmartSorterPro_Setup_v4.1.0.exe` (при наличии Inno Setup).
+- `Output/SmartSorterPro_Setup_v4.2.0.exe` (при наличии Inno Setup; имя формируется из VERSION).
 
 По умолчанию скрипт очищает `build/`, `dist/` и `Output/` перед сборкой.
 Не храните в этих каталогах пользовательские файлы. Для сохранения старых
@@ -70,6 +69,9 @@ Smoke-test проверяет импорт production-модулей, загру
 Успешный CI подтверждает компиляцию, тесты, запуск packaged smoke-test и lifecycle установщика на runner. Он не подтверждает визуальную корректность GUI, Drag & Drop и поведение интерфейса на конкретном рабочем столе. Ручная проверка GUI, анализа, сортировки, карантина и Undo на чистой пользовательской Windows-машине остаётся обязательной перед публичным релизом.
 
 ## Проверка перед публикацией
+
+Полный ручной сценарий с disposable fixture находится в `docs/verification/SMARTSORTERPRO_WINDOWS_MANUAL_ACCEPTANCE_4_2.md`. Отмечайте релиз принятым только после прохождения этого сценария на реальной Windows-машине.
+
 
 Перед выпуском:
 1. Запустить EXE на чистой Windows-машине без установленного Python.

@@ -16,6 +16,8 @@ import customtkinter as ctk
 
 from core.sorter import sort_directory
 from core.undo import undo_sorting
+from core.path_utils import is_reparse_point
+from utils.version import get_app_version
 from core.config_loader import get_config, reload_config, get_last_directory, save_last_directory
 from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import WatchdogMonitor
@@ -67,7 +69,7 @@ class SmartSorterApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("Smart Pro Sorter v4")
+        self.title(f"Smart Pro Sorter v{get_app_version()}")
         self.geometry("760x600")
         self.resizable(True, True)
         self.minsize(700, 500)
@@ -130,7 +132,7 @@ class SmartSorterApp(ctk.CTk):
 
         self.label_title = ctk.CTkLabel(
             self.frame_header,
-            text="Smart Pro Sorter v4",
+            text=f"Smart Pro Sorter v{get_app_version()}",
             font=ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
         )
         self.label_title.grid(row=0, column=0, sticky="w")
@@ -345,8 +347,10 @@ class SmartSorterApp(ctk.CTk):
             logger.error("Ошибка Drag & Drop: %s", exc)
 
     def _setup_logging(self):
-        """Подключает логгер к GUI."""
+        """Подключает INFO-логи приложения к GUI."""
+        logger.setLevel(logging.INFO)
         self.log_handler = TextHandler(self.textbox_logs)
+        self.log_handler.setLevel(logging.INFO)
         self.log_handler.setFormatter(
             logging.Formatter(
                 "%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"
@@ -408,13 +412,32 @@ class SmartSorterApp(ctk.CTk):
     def _release_sort_lock(self):
         """Освобождает блокировку сортировки."""
         self.sorting_in_progress = False
-        self.sorting_lock.release()
+        if self.sorting_lock.locked():
+            self.sorting_lock.release()
+
+    def _start_worker(self, target, args) -> bool:
+        """Start a non-daemon worker and recover UI/lock state on failure."""
+        worker = threading.Thread(target=target, args=args, daemon=False)
+        try:
+            worker.start()
+            return True
+        except Exception as exc:
+            logger.exception("Не удалось запустить фоновую операцию")
+            self._release_sort_lock()
+            if not self._closing:
+                self.progress_bar.stop()
+                self.progress_bar.set(0.0)
+                self.set_gui_state("normal")
+                messagebox.showerror("Ошибка запуска", f"Не удалось запустить операцию: {exc}")
+            else:
+                self._finish_close_when_idle()
+            return False
 
     def start_sorting_thread(self):
         """Запускает сортировку в фоновом потоке."""
         path = self.entry_path.get()
-        if not path or not os.path.exists(path):
-            messagebox.showwarning("Внимание", "Пожалуйста, выберите корректную папку!")
+        if not path or not os.path.isdir(path) or is_reparse_point(path):
+            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
             return
 
         if not self._try_acquire_sort_lock():
@@ -428,13 +451,13 @@ class SmartSorterApp(ctk.CTk):
         # Сохраняем путь
         save_last_directory(path)
 
-        threading.Thread(target=self._run_sorting, args=(path, False), daemon=True).start()
+        self._start_worker(self._run_sorting, (path, False))
 
     def start_analysis_thread(self):
         """Запускает анализ (dry-run) в фоновом потоке."""
         path = self.entry_path.get()
-        if not path or not os.path.exists(path):
-            messagebox.showwarning("Внимание", "Пожалуйста, выберите корректную папку!")
+        if not path or not os.path.isdir(path) or is_reparse_point(path):
+            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
             return
 
         if not self._try_acquire_sort_lock():
@@ -445,7 +468,7 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
 
-        threading.Thread(target=self._run_sorting, args=(path, True), daemon=True).start()
+        self._start_worker(self._run_sorting, (path, True))
 
     def cancel_sorting(self):
         """Отменяет текущую сортировку."""
@@ -459,7 +482,9 @@ class SmartSorterApp(ctk.CTk):
             try:
                 with os.scandir(path) as entries:
                     files_found = sum(
-                        1 for entry in entries if entry.is_file(follow_symlinks=True)
+                        1 for entry in entries
+                        if entry.is_file(follow_symlinks=False)
+                        and not is_reparse_point(entry.path, entry.stat(follow_symlinks=False))
                     )
             except OSError as scan_error:
                 logger.warning("Не удалось подсчитать файлы перед сортировкой: %s", scan_error)
@@ -526,7 +551,7 @@ class SmartSorterApp(ctk.CTk):
                     f"Сортировка завершена!\n"
                     f"Перемещено файлов: {moved}\n"
                     f"Дубликатов перемещено в карантин: {duplicates}\n"
-                    f"Пропущено (нет категории): {skipped}",
+                    f"Пропущено: {skipped}",
                 )
             else:
                 messagebox.showinfo("Результат", "В папке уже идеальный порядок!")
@@ -534,8 +559,8 @@ class SmartSorterApp(ctk.CTk):
     def start_undo_thread(self):
         """Запускает откат сортировки в фоновом потоке."""
         path = self.entry_path.get()
-        if not path or not os.path.exists(path):
-            messagebox.showwarning("Внимание", "Пожалуйста, выберите корректную папку!")
+        if not path or not os.path.isdir(path) or is_reparse_point(path):
+            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
             return
 
         log_path = os.path.join(path, "sort_log.json")
@@ -558,7 +583,7 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start()
 
-        threading.Thread(target=self._run_undo, args=(path,), daemon=True).start()
+        self._start_worker(self._run_undo, (path,))
 
     def _run_undo(self, path: str):
         """Запускает откат и обновляет UI."""
@@ -599,8 +624,8 @@ class SmartSorterApp(ctk.CTk):
         """Включает/выключает фоновое слежение за папкой."""
         path = self.entry_path.get()
 
-        if not path or not os.path.exists(path):
-            messagebox.showwarning("Внимание", "Выберите корректную папку для отслеживания!")
+        if not path or not os.path.isdir(path) or is_reparse_point(path):
+            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
             return
 
         if not self.poll_monitor.is_monitoring and not self.watchdog_monitor.is_monitoring:

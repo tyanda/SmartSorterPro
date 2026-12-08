@@ -8,10 +8,10 @@ from core import sorter, undo
 def _force_cross_device_link(monkeypatch, source, destination):
     real_link = os.link
 
-    def link(src, dest):
+    def link(src, dest, **kwargs):
         if os.fspath(src) == str(source) and os.fspath(dest) == str(destination):
             raise OSError(errno.EXDEV, "cross-device link")
-        return real_link(src, dest)
+        return real_link(src, dest, **kwargs)
 
     monkeypatch.setattr(sorter.os, "link", link)
 
@@ -144,13 +144,13 @@ def test_move_file_does_not_overwrite_concurrent_destination(tmp_path, monkeypat
     real_link = os.link
     first_link = True
 
-    def concurrent_destination(src, dest):
+    def concurrent_destination(src, dest, **kwargs):
         nonlocal first_link
         if first_link:
             first_link = False
             destination.write_bytes(b"other file")
             raise OSError(errno.EXDEV, "cross-device link")
-        return real_link(src, dest)
+        return real_link(src, dest, **kwargs)
 
     monkeypatch.setattr(sorter.os, "link", concurrent_destination)
     try:
@@ -396,3 +396,37 @@ def test_cancel_during_file_moves_keeps_recoverable_journal(tmp_path, monkeypatc
     assert first.read_text(encoding="utf-8") == "first"
     assert second.read_text(encoding="utf-8") == "second"
     assert not log_path.exists()
+
+
+def test_failed_quarantine_move_is_not_counted_as_quarantined(tmp_path, monkeypatch):
+    root = tmp_path
+    source = root / "photo.jpg"
+    destination = root / "Images_Web" / "photo.jpg"
+    destination.parent.mkdir()
+    source.write_bytes(b"same")
+    destination.write_bytes(b"same")
+    monkeypatch.setattr(sorter, "get_config", lambda: {
+        "extensions": {"Images_Web": [".jpg"]},
+        "folder_aliases": {},
+        "date_sort_categories": [],
+        "name_patterns": {},
+        "dedup": {},
+        "ai_classification": {"enabled": False},
+        "protect_projects": False,
+    })
+    monkeypatch.setattr(sorter, "get_self_filenames", lambda: ["sort_log.json"])
+    monkeypatch.setattr(sorter, "is_file_locked", lambda _: False)
+    monkeypatch.setattr(sorter, "are_files_duplicates", lambda *_: True)
+    monkeypatch.setattr(
+        sorter, "move_file",
+        lambda *_: (_ for _ in ()).throw(PermissionError("quarantine denied")),
+    )
+
+    moved, errors, _skipped, duplicates = sorter.sort_directory(str(root), silent=True)
+
+    assert moved == 0
+    assert errors == 1
+    assert duplicates == 0
+    assert source.read_bytes() == b"same"
+    assert destination.read_bytes() == b"same"
+    assert (root / "sort_log.json").exists()

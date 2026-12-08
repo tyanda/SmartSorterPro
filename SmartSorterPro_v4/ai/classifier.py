@@ -200,16 +200,16 @@ CONTENT_SIGNATURES: list[dict] = [
     {"name": "PNG", "bytes": [b"\x89PNG"], "offset": 0, "category": "Images_Web", "subfolder": None},
     {"name": "JPEG", "bytes": [b"\xff\xd8\xff"], "offset": 0, "category": "Images_Web", "subfolder": None},
     {"name": "GIF", "bytes": [b"GIF8"], "offset": 0, "category": "Images_Web", "subfolder": None},
-    {"name": "WEBP", "bytes": [b"RIFF", b"WEBP"], "offset": 0, "category": "Images_Web", "subfolder": None},
+    {"name": "WEBP", "parts": [(0, b"RIFF"), (8, b"WEBP")], "category": "Images_Web", "subfolder": None},
     {"name": "BMP", "bytes": [b"BM"], "offset": 0, "category": "Images_Web", "subfolder": None},
-    {"name": "MP4", "bytes": [b"\x00\x00\x00\x18ftypmp42", b"\x00\x00\x00\x1cftypmp42"], "offset": 0, "category": "Video_Source", "subfolder": None},
-    {"name": "AVI", "bytes": [b"RIFF", b"AVI "], "offset": 0, "category": "Video_Source", "subfolder": None},
+    {"name": "MP4", "parts": [(4, b"ftyp")], "category": "Video_Source", "subfolder": None},
+    {"name": "AVI", "parts": [(0, b"RIFF"), (8, b"AVI ")], "category": "Video_Source", "subfolder": None},
     {"name": "MKV", "bytes": [b"\x1a\x45\xdf\xa3"], "offset": 0, "category": "Video_Source", "subfolder": None},
     {"name": "MP3", "bytes": [b"ID3"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
     {"name": "FLAC", "bytes": [b"fLaC"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
     {"name": "OGG", "bytes": [b"OggS"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
-    {"name": "WAV", "bytes": [b"RIFF", b"WAVE"], "offset": 0, "category": "Audio_Pro", "subfolder": None},
-    {"name": "TIFF", "bytes": [b"MM\x00\x2a", b"II\x2a\x00"], "offset": 0, "category": "Photos_RAW", "subfolder": None},
+    {"name": "WAV", "parts": [(0, b"RIFF"), (8, b"WAVE")], "category": "Audio_Pro", "subfolder": None},
+    {"name": "TIFF", "alternatives": [b"MM\x00\x2a", b"II\x2a\x00"], "category": "Photos_RAW", "subfolder": None},
     {"name": "EXE", "bytes": [b"MZ"], "offset": 0, "category": "Apps", "subfolder": None},
 ]
 
@@ -255,14 +255,27 @@ def classify_by_content_signature(file_path: str) -> Optional[dict]:
         except (OSError, zipfile.BadZipFile):
             pass
 
+    # ISO-BMFF uses the same ftyp container for video and MPEG-4 audio.
+    if len(header) >= 12 and header[4:8] == b"ftyp":
+        brand = header[8:12]
+        extension = os.path.splitext(file_path)[1].lower()
+        audio_brands = {b"M4A ", b"M4B ", b"M4P ", b"F4A ", b"F4B "}
+        if brand in audio_brands or extension in {".m4a", ".m4b"}:
+            return {"category": "Audio_Pro", "subfolder": None}
+        return {"category": "Video_Source", "subfolder": None}
+
     for sig in CONTENT_SIGNATURES:
-        match = True
-        for i, expected_bytes in enumerate(sig["bytes"]):
-            offset = sig.get("offset", 0) + i * len(expected_bytes)
-            actual = header[offset : offset + len(expected_bytes)]
-            if actual != expected_bytes:
-                match = False
-                break
+        if "alternatives" in sig:
+            match = any(header.startswith(candidate) for candidate in sig["alternatives"])
+        elif "parts" in sig:
+            match = all(
+                header[offset : offset + len(expected)] == expected
+                for offset, expected in sig["parts"]
+            )
+        else:
+            expected = sig["bytes"][0]
+            offset = sig.get("offset", 0)
+            match = header[offset : offset + len(expected)] == expected
 
         if match:
             logger.debug("Контент-сигнатура: %s → %s", sig["name"], sig["category"])
@@ -313,30 +326,29 @@ def classify_by_semantic_pattern(filename: str) -> Optional[dict]:
 
 
 def classify_by_date_pattern(filename: str) -> Optional[dict]:
-    """
-    Классификация по дате в имени файла.
-
-    Определяет, содержит ли имя файла дату (например, IMG_2025_06_15.jpg).
-
-    Args:
-        filename: Имя файла
-
-    Returns:
-        dict с ключами 'category' и 'subfolder' или None
-    """
-    # Паттерны дат в именах файлов
-    date_patterns = [
-        (r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])[-_\.](0[1-9]|[12]\d|3[01])", "Photos_RAW"),
-        (r"(0[1-9]|[12]\d|3[01])[-_\.](0[1-9]|1[0-2])[-_\.](19|20)\d{2}", "Photos_RAW"),
-        (r"(19|20)\d{2}[-_\.](0[1-9]|1[0-2])", "Docs"),
-    ]
-
+    """Use filename dates only when the file extension supports the target category."""
+    extension = os.path.splitext(filename)[1].lower()
     name_lower = filename.lower()
-    for pattern, category in date_patterns:
-        if re.search(pattern, name_lower):
-            return {"category": category, "subfolder": None}
+    image_extensions = {
+        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+        ".heic", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng",
+    }
+    document_extensions = {
+        ".pdf", ".txt", ".doc", ".docx", ".odt", ".rtf", ".xls", ".xlsx",
+        ".ods", ".csv", ".ppt", ".pptx",
+    }
+    photo_date_patterns = (
+        r"(19|20)\d{2}[-_.](0[1-9]|1[0-2])[-_.](0[1-9]|[12]\d|3[01])",
+        r"(0[1-9]|[12]\d|3[01])[-_.](0[1-9]|1[0-2])[-_.](19|20)\d{2}",
+    )
+    if extension in image_extensions and any(re.search(p, name_lower) for p in photo_date_patterns):
+        return {"category": "Photos_RAW", "subfolder": None}
 
+    document_date_pattern = r"(19|20)\d{2}[-_.](0[1-9]|1[0-2])"
+    if extension in document_extensions and re.search(document_date_pattern, name_lower):
+        return {"category": "Docs", "subfolder": None}
     return None
+
 
 
 def ai_classify(filename: str, file_path: str, name_patterns: dict, settings: Optional[dict] = None) -> Optional[dict]:

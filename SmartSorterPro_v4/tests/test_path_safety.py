@@ -206,3 +206,88 @@ def test_undo_rejects_destination_symlink_to_outside(tmp_path):
     assert undo.undo_sorting(str(root)) == (0, 1)
     assert sentinel.read_text(encoding="utf-8") == "outside sentinel"
     assert log_path.exists()
+
+
+def test_sorter_skips_source_symlink_to_external_file(tmp_path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"do not move")
+    link = root / "linked.jpg"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+    _prepare_sorter(monkeypatch, _sort_config())
+
+    result = sorter.sort_directory(str(root), silent=True)
+
+    assert result == (0, 0, 0, 0)
+    assert link.is_symlink()
+    assert outside.read_bytes() == b"do not move"
+    assert not (root / "Images_Web").exists()
+
+
+def test_sorter_rejects_symlink_as_selected_root(tmp_path, monkeypatch):
+    real_root = tmp_path / "real"
+    real_root.mkdir()
+    source = real_root / "photo.jpg"
+    source.write_bytes(b"keep")
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(real_root, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+    _prepare_sorter(monkeypatch, _sort_config())
+
+    result = sorter.sort_directory(str(alias), silent=True)
+
+    assert result == (0, 0, 1, 0)
+    assert source.read_bytes() == b"keep"
+    assert not (real_root / "Images_Web").exists()
+
+
+def test_move_file_rejects_symlink_source(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    link = tmp_path / "source.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+
+    with pytest.raises(OSError, match="symlink/reparse point"):
+        sorter.move_file(str(link), str(tmp_path / "destination.txt"))
+
+    assert outside.read_text(encoding="utf-8") == "outside"
+    assert link.is_symlink()
+
+
+def test_move_file_does_not_follow_source_swapped_to_symlink(tmp_path, monkeypatch):
+    source = tmp_path / "source.txt"
+    destination = tmp_path / "destination.txt"
+    outside = tmp_path / "outside.txt"
+    source.write_text("original", encoding="utf-8")
+    outside.write_text("external", encoding="utf-8")
+    probe = tmp_path / "symlink-probe"
+    try:
+        probe.symlink_to(outside)
+        probe.unlink()
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+
+    original_link = sorter.os.link
+
+    def swap_source_then_link(src, dest, **kwargs):
+        os.unlink(src)
+        os.symlink(outside, src)
+        return original_link(src, dest, **kwargs)
+
+    monkeypatch.setattr(sorter.os, "link", swap_source_then_link)
+
+    with pytest.raises(OSError):
+        sorter.move_file(str(source), str(destination))
+
+    assert source.is_symlink()
+    assert outside.read_text(encoding="utf-8") == "external"
+    assert not os.path.lexists(destination)

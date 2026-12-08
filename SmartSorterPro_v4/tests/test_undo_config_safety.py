@@ -275,3 +275,34 @@ def test_save_config_persists_validated_configuration(tmp_path, monkeypatch):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["monitoring"]["poll_interval_ms"] == config_loader.DEFAULT_CONFIG["monitoring"]["poll_interval_ms"]
     assert saved["dedup"]["sample_size_mb"] == config_loader.DEFAULT_CONFIG["dedup"]["sample_size_mb"]
+
+
+def test_partial_legacy_config_keeps_new_defaults_and_unknown_keys(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({
+            "extensions": {"Docs": [".txt"]},
+            "monitoring": {"use_watchdog": True},
+            "future_feature": {"enabled": True},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config_loader, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(config_loader, "_config_cache", None)
+
+    loaded = config_loader.get_config()
+
+    assert loaded["extensions"]["Docs"] == [".txt"]
+    assert ".jpg" in loaded["extensions"]["Images_Web"]
+    assert loaded["monitoring"]["use_watchdog"] is True
+    assert loaded["monitoring"]["poll_interval_ms"] == 5000
+    assert loaded["ai_classification"] == config_loader.DEFAULT_CONFIG["ai_classification"]
+    assert loaded["future_feature"] == {"enabled": True}
+
+
+def test_last_directory_ignores_non_string_legacy_value(tmp_path, monkeypatch):
+    path = tmp_path / "user_settings.json"
+    path.write_text(json.dumps({"last_directory": 123}), encoding="utf-8")
+    monkeypatch.setattr(config_loader, "USER_CONFIG_PATH", path)
+
+    assert config_loader.get_last_directory() == ""

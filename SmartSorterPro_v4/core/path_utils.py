@@ -3,6 +3,7 @@
 import ntpath
 import os
 import re
+import stat
 
 
 _WINDOWS_RESERVED_STEMS = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
@@ -66,3 +67,16 @@ def safe_join_under_root(root, *components: str) -> str:
             raise UnsafePathError("Целевой путь выходит за пределы выбранной папки")
 
     return current
+
+
+def is_reparse_point(path, stat_result=None) -> bool:
+    """Return True for symlinks and Windows reparse points without following them."""
+    try:
+        info = stat_result if stat_result is not None else os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(attributes & reparse_flag)

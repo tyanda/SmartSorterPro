@@ -8,7 +8,6 @@
 Set-Location <путь-к-репозиторию>
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
 python -m pip install -r .\SmartSorterPro_v4\requirements.txt
 ```
 
@@ -35,6 +34,14 @@ uvx --with pytest pytest .\SmartSorterPro_v4\tests\test_data_safety.py .\SmartSo
 ```
 
 GitHub Actions workflow `.github/workflows/windows-tests.yml` выполняет компиляцию модулей и полный набор тестов v4 на Windows. Также workflow собирает EXE и установщик через PyInstaller и Inno Setup. Ручная проверка GUI и сценариев установки на чистой пользовательской Windows-машине остаётся отдельным этапом.
+
+## Полный набор тестов
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\SmartSorterPro_v4).Path
+python -m pytest .\SmartSorterPro_v4\tests -q
+Remove-Item Env:\PYTHONPATH
+```
 
 ## Проверка синтаксиса и diff
 

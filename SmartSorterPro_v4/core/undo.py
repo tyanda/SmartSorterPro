@@ -6,7 +6,8 @@ import ntpath
 import os
 import tempfile
 
-from .path_utils import validate_path_component
+from .path_utils import validate_path_component, is_reparse_point
+from .operation_lock import filesystem_operation
 
 from .sorter import move_file
 
@@ -86,14 +87,17 @@ def _load_journal(log_path: str) -> dict:
     return data
 
 
-def undo_sorting(directory_path: str) -> tuple[int, int]:
+def _undo_sorting_unlocked(directory_path: str) -> tuple[int, int]:
     """Откатывает журнал, не позволяя ему обращаться за пределы рабочей папки."""
+    if is_reparse_point(directory_path):
+        logger.error("Корень Undo не должен быть symlink/reparse point: %s", directory_path)
+        return 0, 1
     root = os.path.realpath(os.path.abspath(directory_path))
     if not os.path.isdir(root):
         logger.error("Папка для отката не существует: %s", directory_path)
         return 0, 1
     log_path = os.path.join(root, "sort_log.json")
-    if os.path.islink(log_path):
+    if is_reparse_point(log_path):
         logger.error("Журнал сортировки не должен быть символической ссылкой: %s", log_path)
         return 0, 1
     if not os.path.isfile(log_path):
@@ -140,13 +144,13 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
         try:
             abs_src = _resolve_journal_path(root, src)
             abs_dest = _resolve_journal_path(root, dest)
-            if not os.path.exists(abs_dest):
-                if os.path.exists(abs_src):
+            if not os.path.lexists(abs_dest):
+                if os.path.lexists(abs_src):
                     moves.remove([src, dest])
                     log_data["moves"], log_data["failed"] = moves, failures
                     write_sort_log(log_path, log_data, allow_existing=True)
-                    # The destination is absent and the source still exists:
-                    # this planned move never happened, so it is not a restoration.
+                    # A planned operation with the source still present and no
+                    # destination was never published; discard it, not count it.
                     continue
                 raise FileNotFoundError(f"Файл назначения отсутствует: {abs_dest}")
             if os.path.lexists(abs_src):
@@ -191,3 +195,10 @@ def undo_sorting(directory_path: str) -> tuple[int, int]:
 
     logger.info("Отмена завершена: возвращено файлов %d, ошибок %d", undone_count, errors_count)
     return undone_count, errors_count
+
+
+
+def undo_sorting(directory_path: str) -> tuple[int, int]:
+    """Serialize Undo against manual and monitored sorting operations."""
+    with filesystem_operation():
+        return _undo_sorting_unlocked(directory_path)

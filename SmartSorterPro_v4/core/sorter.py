@@ -14,12 +14,14 @@ import datetime
 import logging
 import os
 import shutil
+import stat
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .hasher import are_files_duplicates
 from .config_loader import get_config
-from .path_utils import UnsafePathError, safe_join_under_root
+from .path_utils import UnsafePathError, safe_join_under_root, is_reparse_point
+from .operation_lock import filesystem_operation
 from ai.classifier import ai_classify
 from utils.file_utils import is_file_locked, get_self_filenames, get_file_date
 
@@ -57,8 +59,15 @@ def _scan_project_directory(directory_path: str):
     with os.scandir(directory_path) as entries:
         for entry in entries:
             lower_name = entry.name.lower()
-            is_dir = entry.is_dir(follow_symlinks=True)
-            is_file = entry.is_file(follow_symlinks=True)
+            try:
+                entry_stat = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if is_reparse_point(entry.path, entry_stat):
+                logger.warning("Reparse point пропущен: %s", entry.path)
+                continue
+            is_dir = entry.is_dir(follow_symlinks=False)
+            is_file = entry.is_file(follow_symlinks=False)
             if is_file:
                 files.append(entry.name)
             if is_dir:
@@ -91,8 +100,18 @@ def move_file(src: str, dest: str) -> None:
     Raises:
         OSError: При ошибках прав доступа, нехватке места и т.д.
     """
+    if is_reparse_point(src):
+        raise OSError(f"Исходный symlink/reparse point запрещён: {src}")
     try:
-        os.link(src, dest)
+        source_info = os.stat(src, follow_symlinks=False)
+    except OSError as exc:
+        raise FileNotFoundError(f"Исходный файл недоступен: {src}") from exc
+    if is_reparse_point(src, source_info) or not stat.S_ISREG(source_info.st_mode):
+        raise OSError(f"Исходный объект не является обычным файлом: {src}")
+    if os.path.lexists(dest):
+        raise FileExistsError(f"Файл назначения уже существует: {dest}")
+    try:
+        os.link(src, dest, follow_symlinks=False)
     except FileExistsError:
         raise
     except OSError:
@@ -105,11 +124,23 @@ def move_file(src: str, dest: str) -> None:
             )
             with os.fdopen(temp_fd, "wb") as target:
                 temp_fd = None
-                with open(src, "rb") as source:
+                source_fd = os.open(
+                    src,
+                    os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                )
+                with os.fdopen(source_fd, "rb") as source:
+                    opened_info = os.fstat(source.fileno())
+                    if (opened_info.st_dev, opened_info.st_ino) != (source_info.st_dev, source_info.st_ino):
+                        raise OSError("Исходный файл изменился во время открытия")
+                    if is_reparse_point(src):
+                        raise OSError("Исходный путь стал symlink/reparse point")
                     shutil.copyfileobj(source, target)
                 target.flush()
                 os.fsync(target.fileno())
             shutil.copystat(src, temp_path)
+            current_info = os.stat(src, follow_symlinks=False)
+            if is_reparse_point(src, current_info) or (current_info.st_dev, current_info.st_ino) != (source_info.st_dev, source_info.st_ino):
+                raise OSError("Исходный путь изменился во время копирования")
             # Hard-link publication is atomic and fails if dest already exists.
             os.link(temp_path, dest)
         except Exception as copy_error:
@@ -138,7 +169,6 @@ def move_file(src: str, dest: str) -> None:
                 f"Не удалось безопасно перенести '{src}' → '{dest}'; "
                 f"временный файл очищен, исходник сохранён: {copy_error}"
             ) from copy_error
-
         try:
             os.unlink(temp_path)
         except OSError as e:
@@ -146,8 +176,19 @@ def move_file(src: str, dest: str) -> None:
                 f"Файл '{dest}' опубликован, но временный файл '{temp_path}' "
                 f"не удалось удалить. Исходник '{src}' сохранён."
             ) from e
+    else:
+        published_info = os.stat(dest, follow_symlinks=False)
+        current_info = os.stat(src, follow_symlinks=False)
+        if is_reparse_point(src, current_info) or (current_info.st_dev, current_info.st_ino) != (source_info.st_dev, source_info.st_ino):
+            destination_now = os.stat(dest, follow_symlinks=False)
+            if (destination_now.st_dev, destination_now.st_ino) == (published_info.st_dev, published_info.st_ino):
+                os.unlink(dest)
+            raise OSError("Исходный путь изменился при создании жёсткой ссылки; операция отменена")
 
     try:
+        current_info = os.stat(src, follow_symlinks=False)
+        if is_reparse_point(src, current_info) or (current_info.st_dev, current_info.st_ino) != (source_info.st_dev, source_info.st_ino):
+            raise OSError("Исходный путь изменился после публикации назначения; оба объекта сохранены")
         os.unlink(src)
     except OSError as e:
         # Назначение уже готово. Оставляем оба имени и явно сообщаем об этом:
@@ -180,7 +221,7 @@ def get_target_folder(base_path: str, category: str, aliases: dict) -> str:
     return category
 
 
-def sort_directory(
+def _sort_directory_unlocked(
     directory_path: str,
     silent: bool = False,
     dry_run: bool = False,
@@ -200,8 +241,11 @@ def sort_directory(
     Returns:
         tuple: (moved_count, error_count, skipped_count, duplicate_count)
     """
-    if not directory_path or not os.path.exists(directory_path):
-        return 0, 0, 0, 0
+    if not directory_path or not os.path.isdir(directory_path):
+        return 0, 1, 0, 0
+    if is_reparse_point(directory_path):
+        logger.warning("Корневая папка является symlink/reparse point и не будет обработана: %s", directory_path)
+        return 0, 0, 1, 0
 
     # Загружаем конфигурацию
     config = get_config()
@@ -288,6 +332,10 @@ def sort_directory(
             continue
 
         item_path = os.path.join(directory_path, item)
+        if is_reparse_point(item_path) or not os.path.isfile(item_path):
+            skipped_count += 1
+            logger.warning("Исходный объект изменился или не является обычным файлом; пропущен: %s", item_path)
+            continue
 
         if not dry_run and is_file_locked(item_path):
             if not silent:
@@ -390,7 +438,7 @@ def sort_directory(
             logger.error("Путь назначения для '%s' заблокирован: %s", task["item_name"], e)
             continue
 
-        if os.path.exists(task["dest_final"]):
+        if os.path.lexists(task["dest_final"]):
             key = task["dest_final"]
             if key not in conflicts:
                 conflicts[key] = []
@@ -437,8 +485,8 @@ def sort_directory(
                     progress_callback(0.3 + done / total_futures * 0.4)
 
                 if action == "delete":
-                    duplicate_count += 1
                     if not dry_run:
+                        t["is_duplicate"] = True
                         quarantine_parts = [".SmartSorterPro_Quarantine"]
                         try:
                             quarantine_dir = safe_join_under_root(
@@ -450,7 +498,7 @@ def sort_directory(
                                 directory_path, *quarantine_parts, quarantine_name
                             )
                             counter = 1
-                            while os.path.exists(quarantine_path):
+                            while os.path.lexists(quarantine_path):
                                 quarantine_name = f"{base_name}_{counter}{ext_name}"
                                 quarantine_path = safe_join_under_root(
                                     directory_path, *quarantine_parts, quarantine_name
@@ -474,6 +522,7 @@ def sort_directory(
                                 "Дубликат будет перемещен в карантин: %s", t["item_name"]
                             )
                     else:
+                        duplicate_count += 1
                         moved_count += 1
                         if not silent:
                             logger.info(
@@ -570,6 +619,8 @@ def sort_directory(
                 move_file(t["src"], t["dest_final"])
 
             moved_count += 1
+            if t.get("is_duplicate"):
+                duplicate_count += 1
             if not silent:
                 action_word = "Будет перемещен" if dry_run else "Перемещен"
                 logger.info(
@@ -603,3 +654,19 @@ def sort_directory(
         progress_callback(1.0)
 
     return moved_count, error_count, skipped_count, duplicate_count
+
+
+
+def sort_directory(
+    directory_path: str,
+    silent: bool = False,
+    dry_run: bool = False,
+    progress_callback=None,
+    cancel_flag=None,
+) -> tuple[int, int, int, int]:
+    """Serialize sorting and analysis against Undo and monitored operations."""
+    with filesystem_operation():
+        return _sort_directory_unlocked(
+            directory_path, silent=silent, dry_run=dry_run,
+            progress_callback=progress_callback, cancel_flag=cancel_flag,
+        )

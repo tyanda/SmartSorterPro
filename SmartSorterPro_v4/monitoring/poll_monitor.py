@@ -1,14 +1,17 @@
-"""Мониторинг директории через polling с корректной отменой Tkinter after-job."""
+"""Metadata-driven polling monitor with cancellable Tk callbacks."""
 
 import logging
+import os
 import threading
 from typing import Callable, Optional
+
+from core.path_utils import is_reparse_point
 
 logger = logging.getLogger("SmartSorterPro")
 
 
 class PollMonitor:
-    """Периодический мониторинг без параллельных запусков сортировки."""
+    """Poll one directory and rescan only when its top-level metadata changes."""
 
     def __init__(self, sort_callback: Callable[[str], None]):
         self._sort_callback = sort_callback
@@ -20,9 +23,12 @@ class PollMonitor:
         self._after_cancel_func: Optional[Callable] = None
         self._path = ""
         self._interval_ms = 5000
+        self._last_snapshot = None
+        self._idle_cycles = 0
+        self._max_idle_cycles = 12
 
     def set_scheduler(self, after_func: Callable, after_cancel_func: Optional[Callable] = None):
-        """Устанавливает root.after и root.after_cancel."""
+        """Set Tk's after/after_cancel callbacks."""
         self._after_func = after_func
         owner = getattr(after_func, "__self__", None)
         self._after_cancel_func = after_cancel_func or getattr(owner, "after_cancel", None)
@@ -32,17 +38,47 @@ class PollMonitor:
         with self._state_lock:
             return self._is_monitoring
 
+    @staticmethod
+    def _snapshot(path: str):
+        """Capture cheap metadata for immediate children; never reads file data."""
+        try:
+            entries_snapshot = []
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if is_reparse_point(entry.path, info):
+                        continue
+                    entries_snapshot.append((
+                        entry.name,
+                        info.st_mode,
+                        info.st_size,
+                        info.st_mtime_ns,
+                        getattr(info, "st_ctime_ns", 0),
+                    ))
+            return tuple(sorted(entries_snapshot))
+        except OSError as exc:
+            logger.debug("Не удалось получить polling snapshot: %s", exc)
+            return None
+
     def start(self, path: str, interval_ms: int = 5000):
-        if not path:
-            raise ValueError("Путь мониторинга не должен быть пустым")
+        if not path or not os.path.isdir(path) or is_reparse_point(path):
+            raise NotADirectoryError(path)
         with self._state_lock:
             if self._is_monitoring:
                 logger.warning("Polling мониторинг уже запущен")
                 return
             self._is_monitoring = True
-            self._path = path
+            self._path = os.path.abspath(path)
             self._interval_ms = max(250, int(interval_ms))
-        logger.info("Запущено слежение за папкой: %s (интервал: %d мс)", path, self._interval_ms)
+            self._last_snapshot = None
+            self._idle_cycles = 0
+        logger.info(
+            "Запущено слежение за папкой: %s (интервал: %d мс)",
+            self._path, self._interval_ms,
+        )
         self._run_loop()
 
     def stop(self):
@@ -60,8 +96,11 @@ class PollMonitor:
     def _run_loop(self):
         if not self.is_monitoring:
             return
-        thread = threading.Thread(target=self._try_sort, args=(self._path,), daemon=True)
-        thread.start()
+        worker = threading.Thread(target=self._try_sort, args=(self._path,), daemon=True)
+        try:
+            worker.start()
+        except RuntimeError:
+            logger.exception("Не удалось запустить polling worker")
         if self._after_func and self.is_monitoring:
             job = self._after_func(self._interval_ms, self._run_loop)
             with self._state_lock:
@@ -71,8 +110,8 @@ class PollMonitor:
                     self._after_cancel_func(job)
 
     def _try_sort(self, path: str):
-        # Serialize the stop check with lock acquisition. After stop() returns,
-        # no new worker can acquire the callback lock behind the GUI close check.
+        # Stop and worker acquisition are serialized. A callback already in
+        # progress is allowed to finish; core.operation_lock serializes it with Undo.
         with self._state_lock:
             if not self._is_monitoring:
                 return
@@ -81,8 +120,19 @@ class PollMonitor:
             logger.debug("Polling: сортировка уже выполняется, текущий цикл пропущен")
             return
         try:
+            before = self._snapshot(path)
+            if before is None:
+                return
+            if self._last_snapshot is not None and before == self._last_snapshot:
+                self._idle_cycles += 1
+                if self._idle_cycles < self._max_idle_cycles:
+                    return
+            self._idle_cycles = 0
             self._sort_callback(path)
-        except Exception as exc:
-            logger.exception("Ошибка polling мониторинга: %s", exc)
+            after = self._snapshot(path)
+            if after is not None and self.is_monitoring:
+                self._last_snapshot = after
+        except Exception:
+            logger.exception("Ошибка polling мониторинга")
         finally:
             self._lock.release()

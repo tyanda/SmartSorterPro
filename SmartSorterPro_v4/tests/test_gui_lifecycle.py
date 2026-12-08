@@ -164,3 +164,57 @@ def test_watchdog_moved_event_rescans_watched_root_not_destination_folder(
     handler.stop()
 
     assert calls == [str(tmp_path)]
+
+
+def test_poll_monitor_skips_unchanged_folder_and_detects_new_file(tmp_path):
+    calls = []
+    monitor = PollMonitor(calls.append)
+    with monitor._state_lock:
+        monitor._is_monitoring = True
+
+    monitor._try_sort(str(tmp_path))
+    assert calls == [str(tmp_path)]
+
+    monitor._try_sort(str(tmp_path))
+    assert calls == [str(tmp_path)]
+
+    (tmp_path / "new.txt").write_text("new", encoding="utf-8")
+    monitor._try_sort(str(tmp_path))
+    assert calls == [str(tmp_path), str(tmp_path)]
+    monitor.stop()
+
+
+def test_poll_monitor_periodically_rechecks_unchanged_folder(tmp_path):
+    calls = []
+    monitor = PollMonitor(calls.append)
+    monitor._max_idle_cycles = 2
+    with monitor._state_lock:
+        monitor._is_monitoring = True
+
+    monitor._try_sort(str(tmp_path))
+    monitor._try_sort(str(tmp_path))
+    assert len(calls) == 1
+    monitor._try_sort(str(tmp_path))
+    assert len(calls) == 2
+    monitor.stop()
+
+
+def test_gui_logging_handler_accepts_info_records():
+    from gui.app import logger as app_logger
+
+    class FakeTextbox:
+        pass
+
+    class FakeApp:
+        textbox_logs = FakeTextbox()
+
+    previous_level = app_logger.level
+    app = FakeApp()
+    SmartSorterApp._setup_logging(app)
+    try:
+        assert app_logger.level == logging.INFO
+        assert app.log_handler.level == logging.INFO
+    finally:
+        app_logger.removeHandler(app.log_handler)
+        app.log_handler.close()
+        app_logger.setLevel(previous_level)

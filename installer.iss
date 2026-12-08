@@ -2,7 +2,9 @@
 ; Требуется Inno Setup 6+ (https://jrsoftware.org/isdl.php)
 
 #define MyAppName "SmartSorterPro"
-#define MyAppVersion "4.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "4.2.0"
+#endif
 #define MyAppPublisher "SmartSorterPro"
 #define MyAppURL "https://github.com/tyanda/SmartSorterPro"
 #define MyAppExeName "SmartSorterPro.exe"
