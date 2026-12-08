@@ -1,0 +1,64 @@
+# SmartSorterPro — AI Project Context
+
+## Repository identity
+- Repository: `tyanda/SmartSorterPro`
+- Owner-designated working branch: `main`
+- Active product: SmartSorterPro v4
+- Active source root: `SmartSorterPro_v4/`
+- Target OS: Windows 10/11
+- Python support: 3.10+; Windows CI currently uses Python 3.12.
+
+## Standards
+Central source: [TYANDA-AI-STANDARDS](https://github.com/tyanda/TYANDA-AI-STANDARDS)
+Pinned revision: `d3e41763d18d7d1292a5d6319f5a329133b6a520`
+
+Required central documents:
+- `AGENTS.md`
+- `SKILL.md`
+- `standards/GIT-SAFETY.md`
+- `standards/WORKFLOW.md`
+
+The central repository is private. A URL alone does not prove access. AI tools must retrieve the pinned files through an authorized GitHub connection or user-provided copies and disclose any access failure. Do not silently use the latest default branch instead of the pinned revision.
+
+Project adapter and entry point: repository-root `AGENTS.md`.
+Copilot global instructions: `.github/copilot-instructions.md`.
+Path-specific instructions: `.github/instructions/`.
+
+## Branch policy
+The owner explicitly designated `main` as the working branch for SmartSorterPro. This project-level decision overrides the central default preference for feature branches. Do not create/switch branches unless the owner explicitly changes this policy. Verify live branch and HEAD before Git operations.
+
+## Product architecture
+The supported application entry point is `SmartSorterPro_v4/main.py`.
+- `core/`: sorting, path safety, configuration, hashing, Undo.
+- `ai/`: deterministic heuristic classifier (not trained ML/LLM).
+- `gui/`: CustomTkinter interface.
+- `monitoring/`: polling and watchdog monitors.
+- `utils/`: file/dependency utilities.
+- `tests/`: v4 regression and safety tests.
+
+Root legacy monolith and v3 are retained historical code, not the active implementation.
+
+## Critical invariants
+1. Sorting processes files at the selected folder's top level only; no recursive sorting.
+2. Project Protection remains enabled by default and must not be weakened casually.
+3. Destination paths must remain inside the selected root; traversal, absolute paths, symlink and Windows reparse-point escapes are blocked.
+4. The complete Undo journal is validated before the first restore mutation.
+5. Existing destinations are never overwritten.
+6. Journal publication precedes file moves; incomplete operations remain recoverable.
+7. Duplicate files go to `.SmartSorterPro_Quarantine`; quarantine is not permanent deletion.
+8. Preserve `sort_log.json`, configuration, quarantine data, and user settings.
+9. User settings in `%APPDATA%\\SmartSorterPro` must survive install/update/uninstall.
+10. Tests and smoke tests use isolated temporary directories and synthetic data.
+
+## Verification
+Windows CI compiles v4, runs pytest, builds the EXE/installer, executes packaged smoke tests, and checks install/uninstall plus user-settings preservation. CI does not replace manual GUI, Drag & Drop, monitor lifecycle, and clean-machine acceptance on Windows.
+
+## Documentation sources of truth
+- `README.md`: product overview and setup.
+- `docs/ARCHITECTURE.md`: implementation architecture and safety boundaries.
+- `docs/DEVELOPMENT.md`: development and test workflow.
+- `docs/USER_GUIDE.md`: user-facing behavior and safe operation.
+- `docs/BUILD_RELEASE.md`: packaging and release verification.
+- `docs/ROADMAP.md`: current status and remaining work.
+
+Do not duplicate these documents unnecessarily. Update the relevant source of truth when implementation changes.
