@@ -1,8 +1,11 @@
 import zipfile
 
+import pytest
+
 from ai.classifier import (
     ai_classify,
     classify_by_content_signature,
+    classify_by_date_pattern,
     classify_by_semantic_pattern,
 )
 
@@ -65,4 +68,85 @@ def test_social_semantic_rule_matches_explicit_platform_token():
         "category": "Images_Web",
         "subfolder": "Мемы_Соцсети",
         "priority": 55,
+    }
+
+
+
+@pytest.mark.parametrize(
+    ("filename", "category", "subfolder", "priority"),
+    [
+        ("Договор_аренды_2026.pdf", "Docs", "Договоры", 90),
+        ("invoice_2026_12.pdf", "Docs", "Счета", 85),
+        ("IMG_2026_12_08.jpg", "Photos_RAW", None, 50),
+        ("TYANDA_Master_Mix_122.wav", "Audio_Pro", "Проекты", 50),
+        ("backup_2026_12.zip", "Archives", "Бэкапы", 50),
+        ("manual_windows.pdf", "EBooks", "Учебная", 45),
+    ],
+)
+def test_semantic_classifier_covers_representative_real_world_names(
+    filename, category, subfolder, priority
+):
+    assert classify_by_semantic_pattern(filename) == {
+        "category": category,
+        "subfolder": subfolder,
+        "priority": priority,
+    }
+
+
+def test_higher_priority_semantic_rule_wins_when_multiple_rules_match():
+    result = classify_by_semantic_pattern("contract_report_2026.pdf")
+
+    assert result == {
+        "category": "Docs",
+        "subfolder": "Договоры",
+        "priority": 90,
+    }
+
+
+@pytest.mark.parametrize(
+    ("filename", "category"),
+    [
+        ("IMG_2026-12-08.jpg", "Photos_RAW"),
+        ("scan_08.12.2026.pdf", "Photos_RAW"),
+        ("report_2026-12.pdf", "Docs"),
+    ],
+)
+def test_date_classifier_recognizes_supported_date_shapes(filename, category):
+    assert classify_by_date_pattern(filename) == {
+        "category": category,
+        "subfolder": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("filename", "header", "category"),
+    [
+        ("unknown.bin", b"%PDF-1.7", "Docs"),
+        ("image.data", b"\x89PNG\r\n\x1a\n", "Images_Web"),
+        ("audio.data", b"ID3\x04\x00" + b"\x00" * 24, "Audio_Pro"),
+        ("video.data", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 20, "Video_Source"),
+        ("wave.data", b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20, "Audio_Pro"),
+    ],
+)
+def test_content_signatures_classify_common_formats_without_trusting_extension(
+    tmp_path, filename, header, category
+):
+    path = tmp_path / filename
+    path.write_bytes(header)
+
+    result = classify_by_content_signature(str(path))
+
+    assert result == {"category": category, "subfolder": None}
+
+
+def test_semantic_rule_precedes_content_signature_when_both_match(tmp_path):
+    path = tmp_path / "invoice.pdf"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 24)
+
+    result = ai_classify(path.name, str(path), {})
+
+    assert result == {
+        "category": "Docs",
+        "subfolder": "Счета",
+        "priority": 85,
     }
