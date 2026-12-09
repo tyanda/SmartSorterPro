@@ -95,6 +95,9 @@ class MonitorHarness:
     def after_cancel(self, _job):
         pass
 
+    def _dispatch_ui_events(self, *, closing=False):
+        return SmartSorterApp._dispatch_ui_events(self, closing=closing)
+
     def _finish_close_when_idle(self):
         return SmartSorterApp._finish_close_when_idle(self)
 
