@@ -12,10 +12,6 @@ class SettingsView(BaseView):
 
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Настройки",
-            "Текущие настройки внешнего вида и сведения о конфигурации SmartSorterPro.",
-        )
         appearance = SurfaceCard(self)
         appearance.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
