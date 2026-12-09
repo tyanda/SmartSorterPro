@@ -70,8 +70,9 @@ Smoke-test проверяет импорт production-модулей, загру
 
 ## Проверка перед публикацией
 
-Полный ручной сценарий с disposable fixture находится в `docs/verification/SMARTSORTERPRO_WINDOWS_MANUAL_ACCEPTANCE_4_2.md`. Отмечайте релиз принятым только после прохождения этого сценария на реальной Windows-машине.
+Полный ручной сценарий с disposable fixture находится в `docs/verification/SMARTSORTERPRO_WINDOWS_MANUAL_ACCEPTANCE_4_2.md`. Дополнительный отчёт по стресс-сценарию отмены и восстановления на 20 000 файлов: `docs/verification/SMARTSORTERPRO_20K_CANCEL_UNDO_2026-12-09.md`. Этот отчёт подтверждает только описанный сценарий и не заменяет остальные пункты ручной приёмки.
 
+Отмечайте релиз принятым только после прохождения полного сценария на реальной Windows-машине.
 
 Перед выпуском:
 1. Запустить EXE на чистой Windows-машине без установленного Python.

@@ -67,6 +67,7 @@ GitHub Actions запускает компиляцию модулей и пол�
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Разработка и тестирование](docs/DEVELOPMENT.md)
 - [Ручная приёмка Windows 4.2.0](docs/verification/SMARTSORTERPRO_WINDOWS_MANUAL_ACCEPTANCE_4_2.md)
+- [Стресс-приёмка 20K Cancel → Undo](docs/verification/SMARTSORTERPRO_20K_CANCEL_UNDO_2026-12-09.md)
 - [Сборка и выпуск](docs/BUILD_RELEASE.md)
 - [Дорожная карта](docs/ROADMAP.md)
 
