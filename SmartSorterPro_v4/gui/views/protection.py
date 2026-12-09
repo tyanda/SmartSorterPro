@@ -10,10 +10,6 @@ from gui.views.base import BaseView
 class ProtectionView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Project Protection",
-            "Защита проектных каталогов от случайного перемещения исходных файлов.",
-        )
         card = SurfaceCard(self)
         card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         self.value = ctk.CTkLabel(
