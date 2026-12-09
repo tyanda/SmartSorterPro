@@ -11,7 +11,8 @@
 - Persistent left navigation with seven screens and a shared page header/content host.
 - Dashboard folder selector, dry-run primary action, authoritative metrics, Project Protection and Monitoring status.
 - Dashboard and Analysis metric cards reflow from four columns to two below 760 px of available grid width.
-- Long explanatory text on Dashboard, Analysis, Protection, History, Monitoring and Settings recalculates its wrap length from the actual container width, with minimum and maximum bounds.
+- Long explanatory text on Dashboard, Analysis, Protection, History, Monitoring and Settings recalculates its wrap length from the actual container width and never exceeds the available inner width or the configured 760 px maximum.
+- Light and dark muted-text tokens have been adjusted to meet WCAG AA contrast on application and card surfaces; the light warning token was darkened to meet the same threshold.
 - Analysis summary view for the existing four-counter dry-run contract. It does not fabricate a per-file preview table.
 - Sorting view with start/cancel, operation state, progress and bounded operation log.
 - Protection view based on the existing `protect_projects` setting and actual project-check scope.
@@ -48,4 +49,4 @@ Windows CI: [run #202](https://github.com/tyanda/SmartSorterPro/actions/runs/482
 - CI install/uninstall: passed.
 - User settings sentinel preserved unchanged during uninstall.
 
-The workflow is automated build/package acceptance. It does not replace interactive GUI review on the owner's Windows desktop. Window composition, keyboard/focus, interactive resize behavior and DPI scaling at 100/125/150/200% remain pending owner-side Windows acceptance. The responsive metric-grid and text-wrap helpers have unit coverage. The latest responsive text-wrap changes are awaiting their own CI run and visual Windows verification.
+The workflow is automated build/package acceptance. It does not replace interactive GUI review on the owner's Windows desktop. Window composition, keyboard/focus, interactive resize behavior and DPI scaling at 100/125/150/200% remain pending owner-side Windows acceptance. The responsive metric-grid and text-wrap helpers have unit coverage. WCAG AA contrast checks now cover primary, secondary and muted text, semantic status labels, and button labels on accent backgrounds. CI run #222 is validating the latest responsive and contrast changes; interactive visual verification at 100/125/150/200% DPI remains pending owner-side Windows acceptance.
