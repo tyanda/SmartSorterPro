@@ -3,7 +3,7 @@
 import customtkinter as ctk
 
 from gui.components.metric_card import MetricCard
-from gui.components.responsive_grid import bind_responsive_metric_grid
+from gui.components.responsive_grid import bind_responsive_metric_grid, bind_responsive_wraplength
 from gui.components.surface_card import SurfaceCard
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
@@ -42,7 +42,7 @@ class AnalysisView(BaseView):
             note, text="ГРАНИЦЫ ТЕКУЩЕГО PREVIEW", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
         ).pack(anchor="w", padx=16, pady=(14, 6))
-        ctk.CTkLabel(
+        self.preview_note = ctk.CTkLabel(
             note,
             text=(
                 "Текущий движок возвращает четыре итоговых счётчика и пишет подробности в журнал. "
@@ -51,7 +51,9 @@ class AnalysisView(BaseView):
             ),
             wraplength=760, justify="left", anchor="w",
             text_color=COLORS["text"], font=make_font("body"),
-        ).pack(fill="x", padx=16, pady=(0, 14))
+        )
+        self.preview_note.pack(fill="x", padx=16, pady=(0, 14))
+        bind_responsive_wraplength(self.preview_note, note, horizontal_padding=32)
         self.state_label = ctk.CTkLabel(
             self, text="Ожидание анализа.", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("body"),
