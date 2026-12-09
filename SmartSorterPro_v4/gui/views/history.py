@@ -54,7 +54,8 @@ class HistoryView(BaseView):
 
     def refresh(self):
         path = self.app.selected_path
-        journal = os.path.join(path, "sort_log.json") if path else ""
+        root_valid = bool(path and os.path.isdir(path) and not is_reparse_point(path))
+        journal = os.path.join(path, "sort_log.json") if root_valid else ""
         exists = journal_is_available(journal)
         journal_present = bool(journal and os.path.lexists(journal))
         busy = self.app.sorting_in_progress or self.app.is_monitoring
@@ -65,8 +66,12 @@ class HistoryView(BaseView):
             status_text = "Журнал недоступен или небезопасен"
             status_color = COLORS["warning"]
         else:
-            status_text = "Журнал не найден" if path else "Папка не выбрана"
-            status_color = COLORS["text_secondary"]
+            status_text = (
+                "Папка недоступна или небезопасна" if path and not root_valid
+                else "Журнал не найден" if root_valid
+                else "Папка не выбрана"
+            )
+            status_color = COLORS["warning"] if path and not root_valid else COLORS["text_secondary"]
         self.status.configure(text=status_text, text_color=status_color)
         if exists:
             try:
@@ -80,6 +85,8 @@ class HistoryView(BaseView):
                 text="Файл sort_log.json существует, но не является обычным безопасным файлом. "
                      "Undo отключён, чтобы не открывать ссылку или специальный объект."
             )
-        else:
+        elif root_valid:
             self.details.configure(text="После сортировки журнал может быть создан в выбранной папке.")
+        else:
+            self.details.configure(text="Выберите существующую обычную папку без symlink/reparse point.")
         self.undo_button.configure(state="normal" if exists and not busy else "disabled")
