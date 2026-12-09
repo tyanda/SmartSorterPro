@@ -253,6 +253,9 @@ class SmartSorterApp(ctk.CTk):
 
     def select_folder(self):
         """Открывает диалог выбора рабочей папки."""
+        if self.sorting_in_progress or self.is_monitoring:
+            logger.warning("Нельзя менять рабочую папку во время операции или мониторинга")
+            return
         folder_selected = filedialog.askdirectory()
         if folder_selected:
             self.entry_path.delete(0, tk.END)
@@ -547,6 +550,9 @@ class SmartSorterApp(ctk.CTk):
             logger.info("Drag & Drop недоступен; используйте кнопку «Обзор»: %s", exc)
 
     def _on_drop(self, event):
+        if self.sorting_in_progress or self.is_monitoring:
+            logger.warning("Перетаскивание папки недоступно во время операции или мониторинга")
+            return
         try:
             dropped_paths = self.tk.splitlist(event.data)
             if len(dropped_paths) != 1 or not os.path.isdir(dropped_paths[0]):
