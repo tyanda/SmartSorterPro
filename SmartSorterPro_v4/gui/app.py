@@ -22,6 +22,13 @@ from utils.version import get_app_version
 from core.config_loader import get_config, reload_config, get_last_directory, save_last_directory
 from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import WatchdogMonitor
+from gui.services.ui_event_dispatcher import (
+    UIEvent,
+    UIEventDispatcher,
+    UI_EVENT_STATS,
+    UI_EVENT_SORTING_DONE,
+    UI_EVENT_UNDO_DONE,
+)
 
 logger = logging.getLogger("SmartSorterPro")
 
@@ -87,6 +94,7 @@ class SmartSorterApp(ctk.CTk):
         self._progress_lock = threading.Lock()
         self._pending_progress = None
         self._ui_pump_after_id = None
+        self._ui_event_dispatcher = UIEventDispatcher()
 
         # Мониторинг
         self.poll_monitor = PollMonitor(self._auto_sort_callback)
@@ -320,7 +328,13 @@ class SmartSorterApp(ctk.CTk):
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
-        """Дожидается сортировки, Undo и мониторинговых callback перед destroy()."""
+        """Обрабатывает завершения worker-ов и ждёт освобождения monitor locks."""
+        dispatcher = getattr(self, "_ui_event_dispatcher", None)
+        if dispatcher is not None:
+            # При закрытии UI больше не обновляется, но completion events всё
+            # равно должны освободить operation lock до уничтожения окна.
+            self._dispatch_ui_events(closing=True)
+
         if (
             self.sorting_lock.locked()
             or self.poll_monitor._lock.locked()
@@ -328,6 +342,9 @@ class SmartSorterApp(ctk.CTk):
         ):
             self.after(100, self._finish_close_when_idle)
             return
+
+        if dispatcher is not None:
+            dispatcher.close()
         self.destroy()
 
     def _setup_drag_drop(self):
@@ -415,6 +432,8 @@ class SmartSorterApp(ctk.CTk):
 
             if progress is not None:
                 self.progress_bar.set(progress)
+
+            self._dispatch_ui_events()
         except tk.TclError:
             return
 
@@ -423,6 +442,30 @@ class SmartSorterApp(ctk.CTk):
                 self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
             except tk.TclError:
                 self._ui_pump_after_id = None
+
+    def _dispatch_ui_events(self, *, closing: bool = False):
+        """Dispatches immutable worker events on the Tk main thread only."""
+        dispatcher = getattr(self, "_ui_event_dispatcher", None)
+        if dispatcher is None:
+            return
+
+        for event in dispatcher.drain():
+            if closing or self._closing:
+                if event.name in (UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE):
+                    self._release_sort_lock()
+                continue
+
+            try:
+                if event.name == UI_EVENT_STATS:
+                    self.update_stats(*event.args)
+                elif event.name == UI_EVENT_SORTING_DONE:
+                    self._sorting_done(*event.args)
+                elif event.name == UI_EVENT_UNDO_DONE:
+                    self._undo_done(*event.args)
+                else:
+                    logger.warning("Неизвестное UI-событие: %s", event.name)
+            except Exception:
+                logger.exception("Ошибка обработки UI-события: %s", event.name)
 
     def change_theme(self, new_theme: str):
         """Изменяет тему оформления."""
@@ -572,12 +615,20 @@ class SmartSorterApp(ctk.CTk):
             elapsed = max(time.perf_counter() - start_time, 0.001)
             speed = files_found / elapsed
             # Completion callback всегда выполняется, чтобы освободить sorting_lock.
-            if not self._closing:
-                self.after(0, self.update_stats, files_found, duplicates, errors, speed)
-            self.after(0, self._sorting_done, moved, errors, skipped, duplicates, dry_run)
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_STATS, (files_found, duplicates, errors, speed))
+            )
+            self._ui_event_dispatcher.publish(
+                UIEvent(
+                    UI_EVENT_SORTING_DONE,
+                    (moved, errors, skipped, duplicates, dry_run),
+                )
+            )
         except Exception as e:
             logger.error("Критическая ошибка при обработке: %s", e)
-            self.after(0, self._sorting_done, 0, 1, 0, 0, dry_run)
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_SORTING_DONE, (0, 1, 0, 0, dry_run))
+            )
 
     def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
         """Обработчик завершения сортировки."""
@@ -654,10 +705,14 @@ class SmartSorterApp(ctk.CTk):
         """Запускает откат и обновляет UI."""
         try:
             undone, errors = undo_sorting(path)
-            self.after(0, self._undo_done, undone, errors)
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_UNDO_DONE, (undone, errors))
+            )
         except Exception as e:
             logger.error("Критическая ошибка при отмене сортировки: %s", e)
-            self.after(0, self._undo_done, 0, 1)
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_UNDO_DONE, (0, 1))
+            )
 
     def _undo_done(self, undone: int, errors: int):
         """Обработчик завершения отката."""

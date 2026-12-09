@@ -256,3 +256,82 @@ def test_gui_logging_handler_accepts_info_records():
         app_logger.removeHandler(app.log_handler)
         app.log_handler.close()
         app_logger.setLevel(previous_level)
+
+
+def test_close_drains_worker_completion_event_before_destroy():
+    from gui.services.ui_event_dispatcher import UIEvent, UIEventDispatcher, UI_EVENT_SORTING_DONE
+
+    class FakeApp:
+        def __init__(self):
+            self.sorting_lock = threading.Lock()
+            self.sorting_lock.acquire()
+            self.sorting_in_progress = True
+            self.poll_monitor = type("Monitor", (), {"_lock": threading.Lock()})()
+            self.watchdog_monitor = type("Monitor", (), {"_lock": threading.Lock()})()
+            self._closing = True
+            self._ui_event_dispatcher = UIEventDispatcher()
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_SORTING_DONE, (4, 0, 1, 0, False))
+            )
+            self.destroyed = False
+            self.callbacks = []
+
+        def _dispatch_ui_events(self, *, closing=False):
+            SmartSorterApp._dispatch_ui_events(self, closing=closing)
+
+        def _release_sort_lock(self):
+            SmartSorterApp._release_sort_lock(self)
+
+        def after(self, _delay, callback):
+            self.callbacks.append(callback)
+
+        def destroy(self):
+            self.destroyed = True
+
+    app = FakeApp()
+    SmartSorterApp._finish_close_when_idle(app)
+
+    assert not app.sorting_lock.locked()
+    assert not app.sorting_in_progress
+    assert app._ui_event_dispatcher.is_closed
+    assert app.destroyed
+    assert app.callbacks == []
+
+
+def test_ui_event_dispatcher_routes_results_to_main_thread_handlers():
+    from gui.services.ui_event_dispatcher import (
+        UIEvent,
+        UIEventDispatcher,
+        UI_EVENT_SORTING_DONE,
+        UI_EVENT_STATS,
+        UI_EVENT_UNDO_DONE,
+    )
+
+    class FakeApp:
+        def __init__(self):
+            self._closing = False
+            self._ui_event_dispatcher = UIEventDispatcher()
+            self.calls = []
+            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_STATS, (20, 2, 1, 5.5)))
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_SORTING_DONE, (18, 1, 0, 2, False))
+            )
+            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_UNDO_DONE, (18, 0)))
+
+        def update_stats(self, *args):
+            self.calls.append(("stats", args))
+
+        def _sorting_done(self, *args):
+            self.calls.append(("sorting_done", args))
+
+        def _undo_done(self, *args):
+            self.calls.append(("undo_done", args))
+
+    app = FakeApp()
+    SmartSorterApp._dispatch_ui_events(app)
+
+    assert app.calls == [
+        ("stats", (20, 2, 1, 5.5)),
+        ("sorting_done", (18, 1, 0, 2, False)),
+        ("undo_done", (18, 0)),
+    ]
