@@ -1,4 +1,4 @@
-"""Shared base for scrollable NEXUS views."""
+"""Shared base for scrollable application views."""
 
 import customtkinter as ctk
 
