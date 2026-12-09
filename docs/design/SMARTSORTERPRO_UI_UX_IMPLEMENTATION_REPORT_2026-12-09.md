@@ -10,6 +10,7 @@
 - Python design tokens for paired Light/Dark semantic colors, Segoe UI typography, spacing, radii and window geometry.
 - Persistent left navigation with seven screens and a shared page header/content host.
 - Dashboard folder selector, dry-run primary action, authoritative metrics, Project Protection and Monitoring status.
+- Dashboard and Analysis metric cards reflow from four columns to two below 760 px of available grid width.
 - Analysis summary view for the existing four-counter dry-run contract. It does not fabricate a per-file preview table.
 - Sorting view with start/cancel, operation state, progress and bounded operation log.
 - Protection view based on the existing `protect_projects` setting and actual project-check scope.
@@ -36,13 +37,14 @@
 
 ## Verification
 
-Windows CI: [run #172](https://github.com/tyanda/SmartSorterPro/actions/runs/48215894415) — **success**.
+Windows CI: [run #202](https://github.com/tyanda/SmartSorterPro/actions/runs/48299346938) — **success** (source state before the responsive-grid patch).
 
 - `python -m compileall -q .`: passed.
-- `python -m pytest -q tests`: **154 passed in 2.83s**.
+- `python -m pytest -q tests`: **154 passed in 2.83s** on run #172.
+- Run #202: compile, tests, EXE/installer build, artifact verification, packaged smoke-test and install/uninstall — all passed.
 - EXE build and installer build: passed.
 - Packaged EXE smoke-test: passed.
 - CI install/uninstall: passed.
 - User settings sentinel preserved unchanged during uninstall.
 
-The workflow is automated build/package acceptance. It does not replace interactive GUI review on the owner's Windows desktop. Window composition, keyboard/focus, resize behavior and DPI scaling at 100/125/150/200% remain pending.
+The workflow is automated build/package acceptance. It does not replace interactive GUI review on the owner's Windows desktop. Window composition, keyboard/focus, interactive resize behavior and DPI scaling at 100/125/150/200% remain pending owner-side Windows acceptance. The responsive metric-grid helper has unit coverage, but the new layout change still requires a fresh CI run and visual Windows verification.
