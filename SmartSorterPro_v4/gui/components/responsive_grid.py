@@ -39,19 +39,19 @@ def bind_responsive_metric_grid(frame, cards, *, breakpoint: int = 760) -> None:
 
 
 def wraplength_for_width(width: int, horizontal_padding: int = 36,
-                         minimum: int = 220, maximum: int = 760) -> int:
-    """Keep wrapped text inside its parent while respecting readable bounds."""
-    available = max(minimum, width - horizontal_padding)
+                         maximum: int = 760) -> int:
+    """Keep wrapped text within the available inner width and configured maximum."""
+    available = max(1, width - horizontal_padding)
     return min(maximum, available)
 
 
 def bind_responsive_wraplength(widget, container, *, horizontal_padding: int = 36,
-                               minimum: int = 220, maximum: int = 760) -> None:
+                               maximum: int = 760) -> None:
     """Update a label's wrap length when its containing frame changes width."""
     def resize(event):
         widget.configure(
             wraplength=wraplength_for_width(
-                event.width, horizontal_padding, minimum, maximum
+                event.width, horizontal_padding, maximum
             )
         )
 
