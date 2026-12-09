@@ -531,6 +531,7 @@ class SmartSorterApp(ctk.CTk):
         self.poll_monitor = None
         self.watchdog_monitor = None
 
+        defer_lock_pruning = False
         try:
             if monitor is not None and use_watchdog:
                 # WatchdogMonitor.stop() joins its observer for up to five
@@ -547,11 +548,15 @@ class SmartSorterApp(ctk.CTk):
                     except Exception:
                         logger.exception("Ошибка остановки Watchdog")
                     finally:
+                        # The handler's stopped gate is now closed. Preserve
+                        # its callback lock if a timer callback is still active.
+                        self._prune_retired_monitor_locks()
                         stop_lock.release()
 
                 worker = threading.Thread(target=stop_watchdog, daemon=True)
                 try:
                     worker.start()
+                    defer_lock_pruning = True
                 except Exception:
                     stop_lock.release()
                     logger.exception("Не удалось запустить фоновую остановку Watchdog")
@@ -564,7 +569,8 @@ class SmartSorterApp(ctk.CTk):
             self._monitor_path = ""
             self._monitor_mode = ""
             self._use_watchdog = False
-            self._prune_retired_monitor_locks()
+            if not defer_lock_pruning:
+                self._prune_retired_monitor_locks()
 
     def toggle_monitoring(self):
         """Start or stop one isolated monitor generation."""
