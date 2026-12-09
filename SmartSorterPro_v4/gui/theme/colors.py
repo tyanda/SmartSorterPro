@@ -13,7 +13,7 @@ COLORS = {
     "accent_hover": ("#465D6C", "#8099A9"),
     "on_accent": ("#FFFFFF", "#17181A"),
     "success": ("#557A63", "#719782"),
-    "warning": ("#927542", "#B59A68"),
+    "warning": ("#866A32", "#B59A68"),
     "error": ("#985E63", "#B7777B"),
     "focus": ("#536A79", "#9CB2C0"),
     "track": ("#E1E5E8", "#30343A"),
