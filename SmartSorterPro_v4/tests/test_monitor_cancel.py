@@ -1,6 +1,7 @@
 import threading
 
 from gui.app import SmartSorterApp
+from gui.services.ui_event_dispatcher import UIEventDispatcher
 from monitoring.poll_monitor import PollMonitor
 
 
@@ -30,9 +31,7 @@ class MonitorHarness:
         self.controls_state = "normal"
         self._progress_lock = threading.Lock()
         self._pending_progress = None
-        self._ui_event_dispatcher = __import__(
-            "gui.services.ui_event_dispatcher", fromlist=["UIEventDispatcher"]
-        ).UIEventDispatcher()
+        self._ui_event_dispatcher = UIEventDispatcher()
         self.progress_bar = type(
             "ProgressBar",
             (),
