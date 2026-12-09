@@ -1,4 +1,4 @@
-"""NEXUS / Dark Graphite semantic color tokens for CustomTkinter."""
+"""Dark Graphite semantic color tokens for CustomTkinter."""
 
 COLORS = {
     "app": ("#F2F3F4", "#17181A"),
