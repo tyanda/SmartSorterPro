@@ -12,7 +12,7 @@
 
 The local Windows build was run from the clean verification clone after it was fast-forwarded to the source commit above.
 
-- Command: `.uild.ps1`
+- Command: `.\build.ps1`
 - PyInstaller EXE build: completed.
 - Inno Setup compile: completed successfully.
 - Installer: `Output\SmartSorterPro_Setup_v4.2.0.exe`
