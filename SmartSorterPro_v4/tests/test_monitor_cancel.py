@@ -232,13 +232,14 @@ def test_shutdown_waits_for_locks_from_retired_monitor_generations(
     _stop(app)
 
     second_monitor = _start(app)
+    event_2 = app.current_monitor_event
     lock_2 = second_monitor._lock
-    _stop(app)
 
     SmartSorterApp._on_close(app)
 
     assert app._closing
     assert app.cancel_event.is_set()
+    assert event_2.is_set()
     assert not app.destroyed
     assert len(app.scheduled) == 1
     assert lock_1 in app._retired_monitor_locks
