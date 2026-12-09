@@ -13,10 +13,6 @@ from gui.views.base import BaseView
 class DashboardView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Рабочее пространство",
-            "Проверьте выбранную папку и начните с безопасного предварительного анализа.",
-        )
 
         self.folder_card = SurfaceCard(self)
         self.folder_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
