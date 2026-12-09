@@ -339,3 +339,31 @@ def test_ui_event_dispatcher_routes_results_to_main_thread_handlers():
         ("sorting_done", (18, 1, 0, 2, False)),
         ("undo_done", (18, 0)),
     ]
+
+
+
+def test_folder_dialog_is_blocked_while_monitoring(monkeypatch):
+    import gui.app as app_module
+
+    class FakeApp:
+        sorting_in_progress = False
+        is_monitoring = True
+
+    monkeypatch.setattr(
+        app_module.filedialog,
+        "askdirectory",
+        lambda: (_ for _ in ()).throw(AssertionError("dialog must not open")),
+    )
+
+    SmartSorterApp.select_folder(FakeApp())
+
+
+def test_drag_drop_is_blocked_while_sorting():
+    class FakeApp:
+        sorting_in_progress = True
+        is_monitoring = False
+
+    class Event:
+        data = "{C:/new-workspace}"
+
+    SmartSorterApp._on_drop(FakeApp(), Event())
