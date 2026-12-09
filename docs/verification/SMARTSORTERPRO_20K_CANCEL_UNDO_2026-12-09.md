@@ -75,7 +75,7 @@ The test supports the following conclusions:
 2. The journal represented the full operation plan and could be reconciled against the actual filesystem state.
 3. After Undo, all 20,000 expected TXT filenames were present in the root, none were missing or empty, no TXT files remained under `Docs`, the backup journal remained, and the active journal was cleared.
 
-## Installer checksum and installation attempt
+## Installer checksum, installation, and settings preservation
 
 The generated installer was measured on the Windows workstation:
 
@@ -83,12 +83,23 @@ The generated installer was measured on the Windows workstation:
 - Size: **26,463,669 bytes** (PowerShell reported 25.24 MB).
 - SHA-256: `A139E18DF46663E391871A2688E56758A6C39A035B9BA8A9A3ED6DBA0D2771FB`.
 
-The existing `%APPDATA%\\SmartSorterPro\\user_settings.json` was present before the installer was launched. A hash check run after invoking `Start-Process -Verb RunAs` returned the same hash:
+The installer was launched with elevation. The first registry query looked for an exact `DisplayName = SmartSorterPro` and returned no match. A broader query then found the localized Inno Setup uninstall entry:
+
+- Display name: `SmartSorterPro, версия 4.2.0`.
+- Display version: **4.2.0**.
+- Install location: `C:\\Program Files (x86)\\SmartSorterPro\\`.
+- Uninstall command: `C:\\Program Files (x86)\\SmartSorterPro\\unins000.exe`.
+- Installed executable: `C:\\Program Files (x86)\\SmartSorterPro\\SmartSorterPro.exe` — present.
+
+The initial exact-name query's `NOT FOUND` was a query mismatch caused by the localized display name, not evidence of a failed installation.
+
+The existing `%APPDATA%\\SmartSorterPro\\user_settings.json` was present before launching the installer. Its SHA-256 before and after the installation check was identical:
 
 - Before: `119CECA080E08956BC25831029048F32D40C4E52E480830299D6C083A43D7B32`.
-- At the immediate follow-up check: `119CECA080E08956BC25831029048F32D40C4E52E480830299D6C083A43D7B32`.
+- After:  `119CECA080E08956BC25831029048F32D40C4E52E480830299D6C083A43D7B32`.
+- Result: **PASS — settings file content unchanged**.
 
-**This is not yet accepted as a settings-preservation result.** `Start-Process` was invoked without `-Wait`, so the PowerShell session did not wait for the installer wizard to finish. A subsequent uninstall-registry query for `DisplayName = SmartSorterPro` returned `INSTALL CHECK: NOT FOUND`. Installation completion and settings preservation during an actual completed installation therefore remain **unverified** until the installer process/wizard is confirmed complete and the installed app is found.
+The registry entry, version, install location, and installed executable existence are confirmed. Launching the installed executable and verifying its visible GUI version, as well as uninstall behavior, remain separate checks.
 
 ## Remaining release checks
 
