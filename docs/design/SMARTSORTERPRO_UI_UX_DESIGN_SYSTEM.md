@@ -1,7 +1,7 @@
 # SmartSorterPro UI/UX — Design System
 
 **Status:** Owner-approved and implemented as Python tokens; manual visual QA pending.  
-**Direction:** NEXUS / Dark Graphite — restrained, minimal, Windows desktop.
+**Direction:** Dark Graphite — restrained, minimal, Windows desktop.
 
 ## 1. Visual principles
 
