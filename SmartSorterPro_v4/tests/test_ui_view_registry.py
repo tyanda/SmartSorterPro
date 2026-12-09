@@ -46,3 +46,36 @@ def test_recovery_journal_availability_accepts_regular_file(tmp_path):
     journal.write_text('{"moves": [], "failed": []}', encoding="utf-8")
 
     assert journal_is_available(str(journal))
+
+
+
+def test_cancel_availability_excludes_undo_and_completed_states():
+    from gui.views.sorting import operation_can_be_cancelled
+
+    assert operation_can_be_cancelled("Sorting", False)
+    assert operation_can_be_cancelled("Scanning", False)
+    assert not operation_can_be_cancelled("UndoRunning", False)
+    assert not operation_can_be_cancelled("Completed", False)
+    assert not operation_can_be_cancelled("Cancelling", False)
+    assert not operation_can_be_cancelled("Sorting", True)
+
+
+def test_cancel_action_does_not_claim_to_cancel_undo():
+    from gui.app import SmartSorterApp
+
+    class CancelEvent:
+        was_set = False
+
+        def set(self):
+            self.was_set = True
+
+    class FakeApp:
+        sorting_in_progress = True
+        operation_state = "UndoRunning"
+        cancel_event = CancelEvent()
+
+    app = FakeApp()
+    SmartSorterApp.cancel_sorting(app)
+
+    assert not app.cancel_event.was_set
+    assert app.operation_state == "UndoRunning"
