@@ -6,8 +6,14 @@ import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
 from gui.components.responsive_grid import bind_responsive_wraplength
+from core.path_utils import is_reparse_point
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
+
+
+def journal_is_available(path: str) -> bool:
+    """A recovery journal is available only as a regular, non-reparse file."""
+    return bool(path and not is_reparse_point(path) and os.path.isfile(path))
 
 
 class HistoryView(BaseView):
@@ -49,12 +55,19 @@ class HistoryView(BaseView):
     def refresh(self):
         path = self.app.selected_path
         journal = os.path.join(path, "sort_log.json") if path else ""
-        exists = bool(journal and os.path.isfile(journal))
+        exists = journal_is_available(journal)
+        journal_present = bool(journal and os.path.lexists(journal))
         busy = self.app.sorting_in_progress or self.app.is_monitoring
-        self.status.configure(
-            text="Журнал доступен" if exists else ("Журнал не найден" if path else "Папка не выбрана"),
-            text_color=COLORS["success"] if exists else COLORS["text_secondary"],
-        )
+        if exists:
+            status_text = "Журнал доступен"
+            status_color = COLORS["success"]
+        elif journal_present:
+            status_text = "Журнал недоступен или небезопасен"
+            status_color = COLORS["warning"]
+        else:
+            status_text = "Журнал не найден" if path else "Папка не выбрана"
+            status_color = COLORS["text_secondary"]
+        self.status.configure(text=status_text, text_color=status_color)
         if exists:
             try:
                 stat = os.stat(journal)
@@ -62,6 +75,11 @@ class HistoryView(BaseView):
                 self.details.configure(text=f"{journal}\nРазмер: {stat.st_size:,} байт · Изменён: {changed}")
             except OSError:
                 self.details.configure(text=journal)
+        elif journal_present:
+            self.details.configure(
+                text="Файл sort_log.json существует, но не является обычным безопасным файлом. "
+                     "Undo отключён, чтобы не открывать ссылку или специальный объект."
+            )
         else:
             self.details.configure(text="После сортировки журнал может быть создан в выбранной папке.")
         self.undo_button.configure(state="normal" if exists and not busy else "disabled")
