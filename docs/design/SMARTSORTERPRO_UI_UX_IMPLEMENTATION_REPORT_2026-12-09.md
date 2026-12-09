@@ -1,8 +1,8 @@
-# SmartSorterPro NEXUS — Unified UI Implementation Report
+# SmartSorterPro UI — Unified UI Implementation Report
 
 **Date:** 2026-12-09  
 **Target milestone:** 4.3.0 UI refresh (VERSION remains unchanged)  
-**Design:** Owner-approved NEXUS / Dark Graphite  
+**Design:** Owner-approved Dark Graphite  
 **Scope:** Design Tokens + Application Shell + Dashboard + all seven Views
 
 ## Implemented in the integrated UI change
