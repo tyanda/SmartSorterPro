@@ -1,4 +1,4 @@
-"""Public NEXUS design-token exports."""
+"""Public design-token exports."""
 
 from gui.theme.colors import COLORS, get_color
 from gui.theme.metrics import CONTENT_PADDING, NAV_WIDTH, RADIUS, SPACE, WINDOW
