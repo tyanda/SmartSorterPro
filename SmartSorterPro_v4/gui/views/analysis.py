@@ -11,10 +11,6 @@ from gui.views.base import BaseView
 class AnalysisView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Предварительный анализ",
-            "Оценка выполняется в dry-run: файлы остаются на исходных местах.",
-        )
         self.summary = SurfaceCard(self)
         self.summary.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         self.summary.grid_columnconfigure(0, weight=1)
