@@ -3,6 +3,7 @@
 import customtkinter as ctk
 
 from gui.components.metric_card import MetricCard
+from gui.components.responsive_grid import bind_responsive_metric_grid
 from gui.components.surface_card import SurfaceCard
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
@@ -20,16 +21,13 @@ class AnalysisView(BaseView):
         ).grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 10))
         grid = ctk.CTkFrame(self.summary, fg_color="transparent")
         grid.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 14))
-        for i in range(4):
-            grid.grid_columnconfigure(i, weight=1, uniform="analysis-metric")
         self.cards = {
             "planned": MetricCard(grid, "К перемещению", "—", "Последний dry-run"),
             "duplicates": MetricCard(grid, "Дубликаты", "—", "Карантин при сортировке"),
             "skipped": MetricCard(grid, "Пропущено", "—", "По правилам защиты"),
             "errors": MetricCard(grid, "Ошибки", "—", "Ошибки моделирования"),
         }
-        for col, card in enumerate(self.cards.values()):
-            card.grid(row=0, column=col, sticky="nsew", padx=5)
+        bind_responsive_metric_grid(grid, list(self.cards.values()))
         self.run_button = ctk.CTkButton(
             self.summary, text="Повторить анализ", height=38,
             command=self.app.start_analysis_thread,
