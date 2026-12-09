@@ -15,7 +15,7 @@ This directory is the source of truth for the planned full UI/UX redesign. It de
 
 ## Verified baseline
 
-At repository main HEAD `aa557e210fc110a5529be344c09c918a24bc8897`:
+Baseline inspected on `main` at commit `aa557e210fc110a5529be344c09c918a24bc8897`:
 - Active application: `SmartSorterPro_v4/`.
 - UI toolkit: CustomTkinter.
 - Current GUI is concentrated in `SmartSorterPro_v4/gui/app.py`; the planned shell, views and component packages are not yet present.
