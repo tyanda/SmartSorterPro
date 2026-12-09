@@ -114,6 +114,9 @@ def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
             self.scheduled.append((delay, callback))
             return len(self.scheduled)
 
+        def _drain_ui_updates(self):
+            return SmartSorterApp._drain_ui_updates(self)
+
     app = FakeApp()
     SmartSorterApp._queue_progress_update(app, 0.1)
     SmartSorterApp._queue_progress_update(app, 0.5)
