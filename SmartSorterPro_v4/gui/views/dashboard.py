@@ -98,9 +98,11 @@ class DashboardView(BaseView):
         self.protection_value.pack(anchor="w", padx=16)
         self.protection_detail = ctk.CTkLabel(
             self.protection_card, text="Проверка признаков проектов включена.",
+            anchor="w", justify="left", wraplength=260,
             text_color=COLORS["text_secondary"], font=make_font("caption"),
         )
-        self.protection_detail.pack(anchor="w", padx=16, pady=(4, 14))
+        self.protection_detail.pack(fill="x", padx=16, pady=(4, 14))
+        bind_responsive_wraplength(self.protection_detail, self.protection_card, horizontal_padding=32)
         ctk.CTkLabel(
             self.monitor_card, text="АВТОМАТИЧЕСКИЙ МОНИТОРИНГ",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
@@ -112,15 +114,19 @@ class DashboardView(BaseView):
         self.monitor_value.pack(anchor="w", padx=16)
         self.monitor_detail = ctk.CTkLabel(
             self.monitor_card, text="Запуск доступен на экране «Мониторинг».",
+            anchor="w", justify="left", wraplength=260,
             text_color=COLORS["text_secondary"], font=make_font("caption"),
         )
-        self.monitor_detail.pack(anchor="w", padx=16, pady=(4, 14))
+        self.monitor_detail.pack(fill="x", padx=16, pady=(4, 14))
+        bind_responsive_wraplength(self.monitor_detail, self.monitor_card, horizontal_padding=32)
 
         self.result_label = ctk.CTkLabel(
             self, text="Результаты появятся после первого анализа или сортировки.",
-            anchor="w", text_color=COLORS["text_secondary"], font=make_font("caption"),
+            anchor="w", justify="left", wraplength=720,
+            text_color=COLORS["text_secondary"], font=make_font("caption"),
         )
         self.result_label.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 20))
+        bind_responsive_wraplength(self.result_label, self, horizontal_padding=48)
 
     def _start_analysis(self):
         self.app.navigate("analysis")
