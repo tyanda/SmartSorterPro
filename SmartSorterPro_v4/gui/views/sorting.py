@@ -3,6 +3,7 @@
 import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.theme.tokens import COLORS, RADIUS, make_font
 from gui.views.base import BaseView
 
@@ -19,9 +20,11 @@ class SortingView(BaseView):
         ).grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 4))
         self.path_label = ctk.CTkLabel(
             self.operation_card, text="Папка не выбрана", anchor="w",
-            text_color=COLORS["text"], font=make_font("body"),
+            text_color=COLORS["text"], font=make_font("body"), wraplength=720,
+            justify="left",
         )
         self.path_label.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 14))
+        bind_responsive_wraplength(self.path_label, self.operation_card, horizontal_padding=32)
         self.state_label = ctk.CTkLabel(
             self.operation_card, text="Готово к запуску",
             text_color=COLORS["text_secondary"], font=make_font("section", "bold"),
