@@ -1,6 +1,6 @@
 # SmartSorterPro UI/UX — Component Specification
 
-**Status:** Proposed requirements for implementation and visual acceptance.  
+**Status:** Implemented component/view contract; manual visual acceptance remains pending.  
 **Parent documents:** [Redesign spec](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md), [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md).
 
 ## 1. Application shell

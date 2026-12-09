@@ -1,6 +1,6 @@
 # SmartSorterPro — UI/UX Redesign Implementation Plan
 
-**Status:** Phased plan; no UI implementation is authorized by this document alone.  
+**Status:** Unified NEXUS UI implementation integrated on main; Windows CI and manual visual acceptance are being verified.  
 **Target direction:** SmartSorterPro NEXUS / Dark Graphite.  
 **Target product milestone:** proposed v4.3.0 UI refresh; do not change VERSION until release criteria are met.  
 **Working branch:** owner-designated main, subject to current repository policy and fresh HEAD/status checks.
@@ -9,10 +9,26 @@
 
 - Follow [TYANDA-AI-STANDARDS](https://github.com/tyanda/TYANDA-AI-STANDARDS/tree/d3e41763d18d7d1292a5d6319f5a329133b6a520), root AGENTS.md and the UI/UX skill.
 - Keep 4.2.0 behavior and data-safety invariants intact.
-- Small, reviewable stages; no mega-commit or mass rewrite of gui/app.py.
+- Keep design tokens, shell, Dashboard and all seven views in one coherent user-facing experience; keep underlying core operations scoped and unchanged.
 - No runtime dependency without a documented need and owner approval.
 - Do not treat a mockup as shipped UI, a CI build as manual UI acceptance, or an unverified feature as implemented.
 - PR #7 and PR #8 remain unreconciled; do not blindly merge or close either.
+
+
+## Unified NEXUS implementation — 2026-12-09
+
+The owner approved NEXUS / Dark Graphite and requested Design Tokens, Application Shell, Dashboard and all seven views as one cohesive implementation.
+
+Implementation scope is recorded in [SMARTSORTERPRO_UI_UX_IMPLEMENTATION_REPORT_2026-12-09.md](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_REPORT_2026-12-09.md).
+
+The integrated code includes:
+- `gui/theme/`: color, typography, spacing/radius/window and aggregate token modules.
+- `gui/shell/`: persistent navigation, shared header and workspace host.
+- `gui/components/`: neutral surface and metric cards.
+- `gui/views/`: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring and Settings.
+- `gui/app.py`: view composition, UI state, and adapters to the existing core services.
+
+Implementation deliberately does not invent a structured preview table, a multi-run history archive or a configuration editor. Those require separate backend/product decisions. The core sorting and Undo APIs remain unchanged.
 
 ## Phase 0 audit outcome — 2026-12-09
 

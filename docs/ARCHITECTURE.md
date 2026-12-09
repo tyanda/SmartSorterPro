@@ -21,8 +21,28 @@ SmartSorterPro_v4/
 │   └── undo.py
 ├── gui/
 │   ├── app.py
-│   └── services/
-│       └── ui_event_dispatcher.py
+│   ├── components/
+│   │   ├── metric_card.py
+│   │   └── surface_card.py
+│   ├── services/
+│   │   └── ui_event_dispatcher.py
+│   ├── shell/
+│   │   ├── application_shell.py
+│   │   ├── header.py
+│   │   └── navigation.py
+│   ├── theme/
+│   │   ├── colors.py
+│   │   ├── metrics.py
+│   │   ├── tokens.py
+│   │   └── typography.py
+│   └── views/
+│       ├── dashboard.py
+│       ├── analysis.py
+│       ├── sorting.py
+│       ├── protection.py
+│       ├── history.py
+│       ├── monitoring.py
+│       └── settings.py
 ├── monitoring/
 │   ├── poll_monitor.py
 │   └── watchdog_monitor.py
@@ -44,10 +64,29 @@ SmartSorterPro_v4/
 | `ai/classifier.py` | Детерминированная классификация по регулярным выражениям, датам, имени и сигнатурам |
 | `gui/app.py` | CustomTkinter UI, lifecycle операций, главный UI pump и маршрутизация результатов | 
 | `gui/services/ui_event_dispatcher.py` | Потокобезопасная FIFO-очередь неизменяемых UI-событий; не импортирует Tkinter, события обслуживаются только главным потоком |
+| `gui/shell/` | Постоянная навигация, заголовок страницы и контейнер рабочего экрана |
+| `gui/views/` | Семь экранов NEXUS: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring, Settings |
+| `gui/theme/` | Цвета, типографика, сетка отступов, радиусы и общие токены |
+| `gui/components/` | Повторно используемые карточки и карточки метрик |
 | `monitoring/poll_monitor.py` | Периодический запуск сортировки |
 | `monitoring/watchdog_monitor.py` | Экспериментальная реакция на события файловой системы |
 | `utils/dependency_checker.py` | Проверка и предложение установки некоторых Python-пакетов |
 | `utils/file_utils.py` | Проверка занятости файлов и извлечение даты |
+
+
+## NEXUS UI
+
+Новый интерфейс разделён на постоянный Application Shell и семь независимых экранов. Shell управляет навигацией и заголовком страницы; views отображают состояние и передают пользовательские действия координатору `gui/app.py`. Представления не реализуют файловые операции напрямую.
+
+- **Dashboard:** выбранная папка, главный dry-run action, последние подтверждённые метрики, Project Protection и Monitoring status.
+- **Analysis:** итоговые счётчики dry-run. Текущий core API не возвращает структурированные строки preview, поэтому экран явно сообщает об отсутствии построчной таблицы.
+- **Sorting:** фактическая сортировка, отмена, прогресс и bounded operation log.
+- **Protection:** актуальное значение `protect_projects` (по умолчанию True) и документированная область проверки.
+- **Recovery Journal:** наличие текущего folder-local `sort_log.json` и доступность Undo; это не архив всех прошлых запусков.
+- **Monitoring:** реальное состояние Polling/Watchdog и наблюдаемая папка.
+- **Settings:** сохранённый в текущем GUI переключатель System/Dark/Light и read-only сведения о конфигурации. Редактор категорий не заявляется как реализованный.
+
+Дизайн-токены лежат в `gui/theme/`. Используются цветовые пары Light/Dark для поддержки существующего выбора режима, один приглушённый стальной акцент, Segoe UI и общая шкала отступов/радиусов. Иконографический набор не добавляет визуальные glyph/emoji; навигация остаётся текстовой.
 
 ## Поток сортировки
 

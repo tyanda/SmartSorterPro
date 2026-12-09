@@ -1,0 +1,67 @@
+"""Current folder-local recovery journal view, not a multi-run archive."""
+
+import os
+import time
+import customtkinter as ctk
+
+from gui.components.surface_card import SurfaceCard
+from gui.theme.tokens import COLORS, make_font
+from gui.views.base import BaseView
+
+
+class HistoryView(BaseView):
+    def __init__(self, master, app):
+        super().__init__(master, app)
+        self.add_heading(
+            "Журнал восстановления",
+            "Текущий sort_log.json выбранной папки и доступность безопасного Undo.",
+        )
+        card = SurfaceCard(self)
+        card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
+        ctk.CTkLabel(
+            card, text="ТЕКУЩИЙ ЖУРНАЛ", anchor="w",
+            text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 6))
+        self.status = ctk.CTkLabel(
+            card, text="Папка не выбрана", anchor="w",
+            text_color=COLORS["text"], font=make_font("section", "bold"),
+        )
+        self.status.pack(anchor="w", padx=18, pady=(0, 6))
+        self.details = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=760,
+            text_color=COLORS["text_secondary"], font=make_font("body"),
+        )
+        self.details.pack(fill="x", padx=18, pady=(0, 16))
+        self.undo_button = ctk.CTkButton(
+            card, text="Выполнить Undo", height=40,
+            command=self.app.start_undo_thread,
+            fg_color=COLORS["accent"], hover_color=COLORS["accent_hover"],
+            text_color=COLORS["on_accent"], font=make_font("body", "bold"),
+        )
+        self.undo_button.pack(anchor="w", padx=18, pady=(0, 16))
+        ctk.CTkLabel(
+            self, text="Это не архив всех прошлых сортировок. В текущей версии отображается "
+                       "только журнал восстановления в выбранной папке.",
+            wraplength=760, justify="left", anchor="w",
+            text_color=COLORS["warning"], font=make_font("body"),
+        ).grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 20))
+
+    def refresh(self):
+        path = self.app.selected_path
+        journal = os.path.join(path, "sort_log.json") if path else ""
+        exists = bool(journal and os.path.isfile(journal))
+        busy = self.app.sorting_in_progress or self.app.is_monitoring
+        self.status.configure(
+            text="Журнал доступен" if exists else ("Журнал не найден" if path else "Папка не выбрана"),
+            text_color=COLORS["success"] if exists else COLORS["text_secondary"],
+        )
+        if exists:
+            try:
+                stat = os.stat(journal)
+                changed = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime))
+                self.details.configure(text=f"{journal}\nРазмер: {stat.st_size:,} байт · Изменён: {changed}")
+            except OSError:
+                self.details.configure(text=journal)
+        else:
+            self.details.configure(text="После сортировки журнал может быть создан в выбранной папке.")
+        self.undo_button.configure(state="normal" if exists and not busy else "disabled")

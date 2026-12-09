@@ -1,6 +1,6 @@
 # SmartSorterPro — Dashboard Concept v1
 
-**Status:** Visual proposal for owner review; not implemented.  
+**Status:** Owner-approved visual direction; implemented in the NEXUS Dashboard view. Final interactive Windows visual review remains pending.  
 **Created:** 2026-12-09  
 **Design direction:** NEXUS / Dark Graphite  
 **Product baseline:** SmartSorterPro 4.2.0  

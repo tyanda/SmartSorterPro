@@ -31,12 +31,18 @@ The owner explicitly designated `main` as the working branch for SmartSorterPro.
 The supported application entry point is `SmartSorterPro_v4/main.py`.
 - `core/`: sorting, path safety, configuration, hashing, Undo.
 - `ai/`: deterministic heuristic classifier (not trained ML/LLM).
-- `gui/`: CustomTkinter interface; `gui/services/ui_event_dispatcher.py` queues worker results for main-thread dispatch.
+- `gui/`: CustomTkinter NEXUS interface. `gui/shell/` owns persistent navigation/header/layout; `gui/views/` contains seven screens; `gui/theme/` owns visual tokens; `gui/components/` contains reusable surfaces; `gui/services/ui_event_dispatcher.py` queues worker results for main-thread dispatch.
 - `monitoring/`: polling and watchdog monitors.
 - `utils/`: file/dependency utilities.
 - `tests/`: v4 regression and safety tests.
 
 Root legacy monolith and v3 are retained historical code, not the active implementation.
+
+## UI architecture
+
+The active v4 GUI uses the NEXUS / Dark Graphite design system and a persistent Application Shell with seven views: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring and Settings. Views render state and forward user actions to `gui/app.py`; core modules remain responsible for file operations.
+
+The current Analysis engine returns summary counters, not structured per-file preview records. The History screen represents the selected folder's current `sort_log.json`, not a multi-run archive. Settings retains the existing System/Dark/Light appearance selector and reports configuration fields read-only.
 
 ## Critical invariants
 1. Sorting processes files at the selected folder's top level only; no recursive sorting.

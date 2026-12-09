@@ -1,8 +1,7 @@
-"""
-Главное окно приложения SmartSorterPro v4.
+"""SmartSorterPro v4 NEXUS application controller and main window.
 
-Интегрирует все модули: сортировку, откат, мониторинг, конфигурацию.
-Объединяет лучшее из v4.3.3 (монолит) и v3 (модульная архитектура).
+The shell and screens live in gui.shell and gui.views. This module keeps
+file-operation orchestration and the existing core-service contracts.
 """
 
 import logging
@@ -15,25 +14,30 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from core.path_utils import is_reparse_point
 from core.sorter import sort_directory
 from core.undo import undo_sorting
-from core.path_utils import is_reparse_point
-from utils.version import get_app_version
-from core.config_loader import get_config, reload_config, get_last_directory, save_last_directory
+from core.config_loader import get_config, get_last_directory, save_last_directory
+from gui.shell.application_shell import ApplicationShell
+from gui.services.ui_event_dispatcher import (
+    UIEvent, UIEventDispatcher, UI_EVENT_STATS,
+    UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE,
+)
+from gui.views import VIEW_METADATA
+from gui.views.dashboard import DashboardView
+from gui.views.analysis import AnalysisView
+from gui.views.sorting import SortingView
+from gui.views.protection import ProtectionView
+from gui.views.history import HistoryView
+from gui.views.monitoring import MonitoringView
+from gui.views.settings import SettingsView
+from gui.theme.tokens import COLORS, WINDOW
 from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import WatchdogMonitor
-from gui.services.ui_event_dispatcher import (
-    UIEvent,
-    UIEventDispatcher,
-    UI_EVENT_STATS,
-    UI_EVENT_SORTING_DONE,
-    UI_EVENT_UNDO_DONE,
-)
+from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
-
-# Настройка темы по умолчанию
-ctk.set_appearance_mode("System")
+ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
 
@@ -63,7 +67,6 @@ class TextHandler(logging.Handler):
             self._messages.clear()
             dropped = self._dropped_records
             self._dropped_records = 0
-
         if dropped:
             messages.insert(
                 0,
@@ -71,23 +74,21 @@ class TextHandler(logging.Handler):
             )
         return messages
 
-class SmartSorterApp(ctk.CTk):
-    """Главное окно приложения."""
 
-    # Доступные темы оформления
+class SmartSorterApp(ctk.CTk):
+    """Главное окно и координатор UI-состояния SmartSorterPro v4."""
+
     THEMES = ["System", "Dark", "Light"]
 
     def __init__(self):
         super().__init__()
-
-        self.title(f"Smart Pro Sorter v{get_app_version()}")
-        self.geometry("760x600")
+        self.title(f"SmartSorterPro v{get_app_version()}")
+        self.geometry(f"{WINDOW['width']}x{WINDOW['height']}")
         self.resizable(True, True)
-        self.minsize(700, 500)
+        self.minsize(WINDOW["min_width"], WINDOW["min_height"])
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._closing = False
 
-        # Состояния
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.cancel_event = threading.Event()
@@ -96,436 +97,207 @@ class SmartSorterApp(ctk.CTk):
         self._ui_pump_after_id = None
         self._ui_event_dispatcher = UIEventDispatcher()
 
-        # Мониторинг
-        self.poll_monitor = PollMonitor(self._auto_sort_callback)
-        self.poll_monitor.set_scheduler(self.after)
-
-        self.watchdog_monitor = WatchdogMonitor(self._auto_sort_callback)
+        self.operation_state = "Idle"
+        self.controls_state = "normal"
+        self.current_theme = "Dark"
+        self.last_result = None
+        self.last_stats = None
+        self.last_status_text = "Папка не выбрана. Выберите рабочий каталог, чтобы начать."
+        self._monitor_path = ""
+        self._monitor_mode = ""
         self._use_watchdog = False
 
-        # Настройка сетки
-        self.grid_rowconfigure(6, weight=1)
+        self.poll_monitor = PollMonitor(self._auto_sort_callback)
+        self.poll_monitor.set_scheduler(self.after)
+        self.watchdog_monitor = WatchdogMonitor(self._auto_sort_callback)
+
+        self.shell = ApplicationShell(self, self.navigate, get_app_version())
+        self.shell.grid(row=0, column=0, sticky="nsew")
+        self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
-        # --- ЗАГОЛОВОК И ТЕМЫ ---
-        self._build_header()
+        host = self.shell.view_host
+        self.views = {
+            "dashboard": DashboardView(host, self),
+            "analysis": AnalysisView(host, self),
+            "sorting": SortingView(host, self),
+            "protection": ProtectionView(host, self),
+            "history": HistoryView(host, self),
+            "monitoring": MonitoringView(host, self),
+            "settings": SettingsView(host, self),
+        }
+        for view in self.views.values():
+            view.grid(row=0, column=0, sticky="nsew")
+            view.grid_remove()
 
-        # --- ПУТЬ ---
-        self._build_path_section()
-
-        # --- СТАТИСТИКА ---
-        self._build_stats_section()
-
-        # --- КНОПКИ ---
-        self._build_controls()
-
-        # --- ПРОГРЕСС-БАР ---
-        self._build_progress()
-
-        # --- ЖУРНАЛ ОПЕРАЦИЙ ---
-        self._build_log_section()
-
-        # --- Drag & Drop ---
+        self.navigate("dashboard")
         self._setup_drag_drop()
-
-        # Подключение логгера
         self._setup_logging()
 
-        # Восстанавливаем последний путь
         last_dir = get_last_directory()
         if last_dir:
             self.entry_path.insert(0, last_dir)
             logger.info("Восстановлен последний путь: %s", last_dir)
 
-        logger.info("Smart Pro Sorter v4 запущен")
+        self.refresh_views()
+        logger.info("SmartSorterPro v4 запущен")
         self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
 
-    def _build_header(self):
-        """Строит заголовок и выбор темы."""
-        self.frame_header = ctk.CTkFrame(self, fg_color="transparent")
-        self.frame_header.grid(row=0, column=0, padx=20, pady=(15, 5), sticky="ew")
-        self.frame_header.grid_columnconfigure(0, weight=1)
+    @property
+    def selected_path(self) -> str:
+        try:
+            return self.entry_path.get().strip()
+        except (AttributeError, tk.TclError):
+            return ""
 
-        self.label_title = ctk.CTkLabel(
-            self.frame_header,
-            text=f"Smart Pro Sorter v{get_app_version()}",
-            font=ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
-        )
-        self.label_title.grid(row=0, column=0, sticky="w")
+    @property
+    def selected_path_display(self) -> str:
+        return self.selected_path or "Рабочая папка не выбрана"
 
-        self.theme_label = ctk.CTkLabel(self.frame_header, text="Тема:")
-        self.theme_label.grid(row=0, column=1, padx=(10, 5), sticky="e")
+    @property
+    def is_selected_path_valid(self) -> bool:
+        path = self.selected_path
+        return bool(path and os.path.isdir(path) and not is_reparse_point(path))
 
-        self.theme_option = ctk.CTkOptionMenu(
-            self.frame_header,
-            values=self.THEMES,
-            command=self.change_theme,
-            width=110,
-        )
-        self.theme_option.grid(row=0, column=2, sticky="e")
-        self.theme_option.set("System")
+    @property
+    def is_monitoring(self) -> bool:
+        return self.poll_monitor.is_monitoring or self.watchdog_monitor.is_monitoring
 
-    def _build_path_section(self):
-        """Строит секцию выбора пути."""
-        self.frame_path = ctk.CTkFrame(self)
-        self.frame_path.grid(row=1, column=0, padx=20, pady=5, sticky="ew")
-        self.frame_path.grid_columnconfigure(0, weight=1)
+    @property
+    def monitor_mode_text(self) -> str:
+        if self.watchdog_monitor.is_monitoring:
+            return "Watchdog"
+        if self.poll_monitor.is_monitoring:
+            return "Polling"
+        return "не выбран"
 
-        self.label_path = ctk.CTkLabel(
-            self.frame_path,
-            text="Путь к папке для сортировки:",
-            font=ctk.CTkFont(family="Segoe UI", size=12),
-        )
-        self.label_path.grid(row=0, column=0, padx=15, pady=(8, 2), sticky="w")
+    @property
+    def monitor_status_text(self) -> str:
+        return f"Активен · {self.monitor_mode_text}" if self.is_monitoring else "Остановлен"
 
-        self.entry_path = ctk.CTkEntry(
-            self.frame_path,
-            placeholder_text="Выберите папку или перетащите её в окно...",
-        )
-        self.entry_path.grid(row=1, column=0, padx=15, pady=(0, 10), sticky="ew")
+    @property
+    def monitor_detail_text(self) -> str:
+        if self.is_monitoring:
+            return f"Наблюдаемая папка: {self._monitor_path or self.selected_path_display}"
+        if not self.is_selected_path_valid:
+            return "Выберите существующую обычную папку для запуска мониторинга."
+        config = self.get_config().get("monitoring", {})
+        configured = "Watchdog" if config.get("use_watchdog", False) else "Polling"
+        if configured == "Watchdog" and not self.watchdog_monitor.is_available:
+            configured = "Polling (Watchdog недоступен)"
+        return f"Готов к запуску · настроенный режим: {configured}"
 
-        self.btn_browse = ctk.CTkButton(
-            self.frame_path,
-            text="Обзор...",
-            width=100,
-            command=self.select_folder,
-        )
-        self.btn_browse.grid(row=1, column=1, padx=(0, 15), pady=(0, 10), sticky="e")
+    @property
+    def operation_status_text(self) -> str:
+        labels = {
+            "Idle": "Готово к запуску",
+            "Scanning": "Выполняется предварительный анализ…",
+            "PreviewReady": "Предварительный анализ завершён",
+            "Sorting": "Выполняется сортировка…",
+            "Cancelling": "Отправлен запрос отмены…",
+            "UndoRunning": "Выполняется восстановление файлов…",
+            "Completed": "Операция завершена",
+            "Cancelled": "Операция отменена",
+            "PartiallyCompleted": "Операция завершена частично",
+            "Failed": "Операция завершилась с ошибкой",
+        }
+        return labels.get(self.operation_state, self.operation_state)
 
-    def _build_stats_section(self):
-        """Строит блок статистики."""
-        self.frame_stats = ctk.CTkFrame(self)
-        self.frame_stats.grid(row=2, column=0, padx=20, pady=5, sticky="ew")
-        self.frame_stats.grid_columnconfigure((0, 1, 2, 3), weight=1)
+    def get_config(self) -> dict:
+        """Return the active validated application configuration."""
+        return get_config()
 
-        self.stats_labels = {}
-        stats_data = [
-            ("files", "📁 Файлов в папке: 0"),
-            ("duplicates", "📦 Дубликатов: 0"),
-            ("errors", "⚠ Ошибок: 0"),
-            ("speed", "⚡ Скорость: 0 файлов/сек"),
-        ]
-        for i, (key, text) in enumerate(stats_data):
-            frame = ctk.CTkFrame(self.frame_stats, fg_color="transparent")
-            frame.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
-            label = ctk.CTkLabel(
-                frame,
-                text=text,
-                font=ctk.CTkFont(family="Segoe UI", size=12),
-            )
-            label.pack(expand=True)
-            self.stats_labels[key] = label
+    def navigate(self, view_id: str) -> None:
+        metadata = {item[0]: item for item in VIEW_METADATA}
+        if view_id not in self.views or view_id not in metadata:
+            raise KeyError(f"Unknown SmartSorterPro view: {view_id}")
+        _key, _label, title, description = metadata[view_id]
+        for key, view in self.views.items():
+            if key == view_id:
+                view.grid()
+                view.tkraise()
+            else:
+                view.grid_remove()
+        self.shell.set_page(view_id, title, description)
+        self.active_view = view_id
+        self.views[view_id].refresh()
+        self._refresh_header_status()
 
-    def _build_controls(self):
-        """Строит управляющие кнопки."""
-        self.frame_controls = ctk.CTkFrame(self, fg_color="transparent")
-        self.frame_controls.grid(row=3, column=0, padx=20, pady=8, sticky="ew")
-        self.frame_controls.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+    def _refresh_header_status(self):
+        if self.sorting_in_progress:
+            self.shell.header.set_status("ОПЕРАЦИЯ", COLORS["warning"])
+        elif self.is_monitoring:
+            self.shell.header.set_status("МОНИТОРИНГ", COLORS["success"])
+        else:
+            self.shell.header.set_status("ГОТОВО")
 
-        self.btn_analyze = ctk.CTkButton(
-            self.frame_controls,
-            text="🔍 Анализ",
-            fg_color="#e67e22",
-            hover_color="#d35400",
-            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            command=self.start_analysis_thread,
-            height=38,
-        )
-        self.btn_analyze.grid(row=0, column=0, padx=(0, 3), sticky="ew")
-
-        self.btn_start = ctk.CTkButton(
-            self.frame_controls,
-            text="▶ Навести порядок",
-            fg_color="#2ecc71",
-            hover_color="#27ae60",
-            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            command=self.start_sorting_thread,
-            height=38,
-        )
-        self.btn_start.grid(row=0, column=1, padx=3, sticky="ew")
-
-        self.btn_cancel = ctk.CTkButton(
-            self.frame_controls,
-            text="⏹ Отмена",
-            fg_color="#e74c3c",
-            hover_color="#c0392b",
-            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            command=self.cancel_sorting,
-            height=38,
-            state="disabled",
-        )
-        self.btn_cancel.grid(row=0, column=2, padx=3, sticky="ew")
-
-        self.btn_undo = ctk.CTkButton(
-            self.frame_controls,
-            text="↩ Откат",
-            fg_color="#7f8c8d",
-            hover_color="#95a5a6",
-            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            command=self.start_undo_thread,
-            height=38,
-        )
-        self.btn_undo.grid(row=0, column=3, padx=3, sticky="ew")
-
-        self.btn_monitor = ctk.CTkButton(
-            self.frame_controls,
-            text="👁 Слежение",
-            fg_color="#3498db",
-            hover_color="#2980b9",
-            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            command=self.toggle_monitoring,
-            height=38,
-        )
-        self.btn_monitor.grid(row=0, column=4, padx=(3, 0), sticky="ew")
-
-    def _build_progress(self):
-        """Строит прогресс-бар."""
-        self.progress_bar = ctk.CTkProgressBar(self, height=8)
-        self.progress_bar.grid(row=4, column=0, padx=20, pady=8, sticky="ew")
-        self.progress_bar.set(0.0)
-
-    def _build_log_section(self):
-        """Строит секцию журнала операций."""
-        self.label_console = ctk.CTkLabel(
-            self,
-            text="Журнал операций:",
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-        )
-        self.label_console.grid(row=5, column=0, padx=20, pady=(5, 2), sticky="w")
-
-        self.textbox_logs = ctk.CTkTextbox(
-            self,
-            font=ctk.CTkFont(family="Consolas", size=11),
-            state="disabled",
-            wrap="word",
-        )
-        self.textbox_logs.grid(row=6, column=0, padx=20, pady=(0, 15), sticky="nsew")
-
-    def _on_close(self):
-        """Останавливает мониторинг и ждёт завершения фоновой сортировки."""
-        if self._closing:
-            return
-        self._closing = True
-        if self._ui_pump_after_id is not None:
+    def refresh_views(self) -> None:
+        for key, view in self.views.items():
             try:
-                self.after_cancel(self._ui_pump_after_id)
-            except tk.TclError:
-                pass
-            self._ui_pump_after_id = None
-        self.cancel_event.set()
-        try:
-            self.poll_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки polling при закрытии")
-        try:
-            self.watchdog_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки watchdog при закрытии")
-        handler = getattr(self, "log_handler", None)
-        if handler:
-            logger.removeHandler(handler)
-            handler.close()
-        self._finish_close_when_idle()
-
-    def _finish_close_when_idle(self):
-        """Обрабатывает завершения worker-ов и ждёт освобождения monitor locks."""
-        dispatcher = getattr(self, "_ui_event_dispatcher", None)
-        if dispatcher is not None:
-            # При закрытии UI больше не обновляется, но completion events всё
-            # равно должны освободить operation lock до уничтожения окна.
-            self._dispatch_ui_events(closing=True)
-
-        if (
-            self.sorting_lock.locked()
-            or self.poll_monitor._lock.locked()
-            or self.watchdog_monitor._lock.locked()
-        ):
-            self.after(100, self._finish_close_when_idle)
-            return
-
-        if dispatcher is not None:
-            dispatcher.close()
-        self.destroy()
-
-    def _setup_drag_drop(self):
-        """Подключает нативный tkdnd, если необязательная библиотека доступна."""
-        try:
-            from tkinterdnd2 import DND_FILES, TkinterDnD
-
-            # CustomTkinter создаёт собственный Tk root, поэтому загружаем
-            # tkdnd в существующий Tcl interpreter, а не создаём второй root.
-            TkinterDnD._require(self)
-            self.drop_target_register(DND_FILES)
-            self.dnd_bind("<<Drop>>", self._on_drop)
-            logger.info("Drag & Drop включён")
-        except (ImportError, RuntimeError, tk.TclError, AttributeError) as exc:
-            logger.info("Drag & Drop недоступен; используйте кнопку «Обзор»: %s", exc)
-
-    def _on_drop(self, event):
-        """Принимает одну папку из системного списка путей Tcl."""
-        try:
-            dropped_paths = self.tk.splitlist(event.data)
-            if len(dropped_paths) != 1 or not os.path.isdir(dropped_paths[0]):
-                logger.warning("Перетащите в окно одну существующую папку")
-                return
-            folder_path = os.path.abspath(dropped_paths[0])
-            self.entry_path.configure(state="normal")
-            self.entry_path.delete(0, tk.END)
-            self.entry_path.insert(0, folder_path)
-            save_last_directory(folder_path)
-            logger.info("Папка перетащена: %s", folder_path)
-        except (tk.TclError, OSError, TypeError) as exc:
-            logger.error("Ошибка Drag & Drop: %s", exc)
-
-    def _setup_logging(self):
-        """Подключает INFO-логи к ограниченному буферу, не вызывая Tk из worker."""
-        logger.setLevel(logging.INFO)
-        self.log_handler = TextHandler(max_records=1000)
-        self.log_handler.setLevel(logging.INFO)
-        self.log_handler.setFormatter(
-            logging.Formatter(
-                "%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"
-            )
-        )
-        logger.addHandler(self.log_handler)
-
-    def _append_log_batch(self, messages: list[str]):
-        """Добавляет пакет строк одним обновлением Tk-текстового поля."""
-        if not messages:
-            return
-        try:
-            if not self.textbox_logs.winfo_exists():
-                return
-            self.textbox_logs.configure(state="normal")
-            self.textbox_logs.insert("end", "\n".join(messages) + "\n")
-            lines = int(self.textbox_logs.index("end-1c").split(".")[0])
-            if lines > 1000:
-                self.textbox_logs.delete("1.0", f"{lines - 1000}.0")
-            self.textbox_logs.see("end")
-            self.textbox_logs.configure(state="disabled")
-        except tk.TclError:
-            return
-
-    def _queue_progress_update(self, value: float):
-        """Сохраняет последнее значение прогресса; частые обновления объединяются."""
-        try:
-            progress = max(0.0, min(1.0, float(value)))
-        except (TypeError, ValueError):
-            return
-        with self._progress_lock:
-            self._pending_progress = progress
-
-    def _drain_ui_updates(self):
-        """Пакетно обновляет GUI из главного потока не чаще 20 раз в секунду."""
-        self._ui_pump_after_id = None
-        if self._closing:
-            return
-
-        try:
-            messages = self.log_handler.drain()
-            if messages:
-                self._append_log_batch(messages)
-
-            with self._progress_lock:
-                progress = self._pending_progress
-                self._pending_progress = None
-
-            if progress is not None:
-                self.progress_bar.set(progress)
-
-            self._dispatch_ui_events()
-        except tk.TclError:
-            return
-
-        if not self._closing:
-            try:
-                self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
-            except tk.TclError:
-                self._ui_pump_after_id = None
-
-    def _dispatch_ui_events(self, *, closing: bool = False):
-        """Dispatches immutable worker events on the Tk main thread only."""
-        dispatcher = getattr(self, "_ui_event_dispatcher", None)
-        if dispatcher is None:
-            return
-
-        for event in dispatcher.drain():
-            if closing or self._closing:
-                if event.name in (UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE):
-                    self._release_sort_lock()
-                continue
-
-            try:
-                if event.name == UI_EVENT_STATS:
-                    self.update_stats(*event.args)
-                elif event.name == UI_EVENT_SORTING_DONE:
-                    self._sorting_done(*event.args)
-                elif event.name == UI_EVENT_UNDO_DONE:
-                    self._undo_done(*event.args)
-                else:
-                    logger.warning("Неизвестное UI-событие: %s", event.name)
+                view.refresh()
             except Exception:
-                logger.exception("Ошибка обработки UI-события: %s", event.name)
+                logger.exception("Не удалось обновить экран %s", key)
+        self._refresh_header_status()
+
+    def on_path_changed(self) -> None:
+        self.refresh_views()
 
     def change_theme(self, new_theme: str):
-        """Изменяет тему оформления."""
+        if new_theme not in self.THEMES:
+            logger.warning("Игнорируется неизвестный режим темы: %s", new_theme)
+            return
+        self.current_theme = new_theme
         ctk.set_appearance_mode(new_theme)
         logger.info("Тема изменена: %s", new_theme)
+        self.refresh_views()
 
     def select_folder(self):
-        """Открывает диалог выбора папки."""
+        """Открывает диалог выбора рабочей папки."""
         folder_selected = filedialog.askdirectory()
         if folder_selected:
             self.entry_path.delete(0, tk.END)
             self.entry_path.insert(0, folder_selected)
             save_last_directory(folder_selected)
             logger.info("Выбрана рабочая директория: %s", folder_selected)
+            self.refresh_views()
 
     def set_gui_state(self, state: str):
-        """Включение/выключение элементов управления во время работы."""
-        self.entry_path.configure(state=state)
-        self.btn_browse.configure(state=state)
-        self.btn_analyze.configure(state=state)
-        self.btn_start.configure(state=state)
-        self.btn_undo.configure(state=state)
+        """Сохраняет состояние доступности операций и обновляет экраны."""
+        self.controls_state = state
+        self.refresh_views()
 
-        if state == "disabled":
-            self.btn_monitor.configure(state="disabled")
-            self.btn_cancel.configure(state="normal")
-        else:
-            self.btn_monitor.configure(state="normal")
-            self.btn_cancel.configure(state="disabled")
-
-    def update_stats(
-        self, files: int = 0, duplicates: int = 0, errors: int = 0, speed: float = 0
-    ):
-        """Обновляет измеряемую статистику текущего прохода."""
-        self.stats_labels["files"].configure(text=f"📁 Файлов в папке: {files}")
-        self.stats_labels["duplicates"].configure(text=f"📦 Дубликатов: {duplicates}")
-        self.stats_labels["errors"].configure(text=f"⚠ Ошибок: {errors}")
-        self.stats_labels["speed"].configure(
-            text=f"⚡ Скорость: {speed:.1f} файлов/сек"
-        )
+    def update_stats(self, files: int = 0, duplicates: int = 0, errors: int = 0, speed: float = 0):
+        """Обновляет только подтверждённые измерения текущего прохода."""
+        self.last_stats = {
+            "files": files, "duplicates": duplicates, "errors": errors, "speed": speed,
+        }
+        labels = getattr(self, "stats_labels", {})
+        values = {
+            "files": str(files),
+            "duplicates": str(duplicates),
+            "errors": str(errors),
+            "speed": f"{speed:.1f} /с",
+        }
+        for key, value in values.items():
+            label = labels.get(key)
+            if label is not None:
+                label.configure(text=value)
 
     def _try_acquire_sort_lock(self) -> bool:
-        """Пытается захватить блокировку сортировки."""
         if not self.sorting_lock.acquire(blocking=False):
-            logger.warning("Сортировка уже выполняется! Дождитесь завершения.")
-            messagebox.showwarning(
-                "Внимание", "Сортировка уже выполняется! Дождитесь завершения."
-            )
+            logger.warning("Другая операция уже выполняется. Дождитесь завершения.")
+            messagebox.showwarning("Внимание", "Другая операция уже выполняется. Дождитесь завершения.")
             return False
         self.sorting_in_progress = True
         return True
 
     def _release_sort_lock(self):
-        """Освобождает блокировку сортировки."""
         self.sorting_in_progress = False
         if self.sorting_lock.locked():
             self.sorting_lock.release()
 
     def _start_worker(self, target, args) -> bool:
-        """Start a non-daemon worker and recover UI/lock state on failure."""
+        """Starts a non-daemon worker and restores state if startup fails."""
         worker = threading.Thread(target=target, args=args, daemon=False)
         try:
             worker.start()
@@ -533,59 +305,64 @@ class SmartSorterApp(ctk.CTk):
         except Exception as exc:
             logger.exception("Не удалось запустить фоновую операцию")
             self._release_sort_lock()
+            self.operation_state = "Failed"
+            self.last_status_text = f"Не удалось запустить операцию: {exc}"
             if not self._closing:
                 self.progress_bar.stop()
                 self.progress_bar.set(0.0)
                 self.set_gui_state("normal")
-                messagebox.showerror("Ошибка запуска", f"Не удалось запустить операцию: {exc}")
+                messagebox.showerror("Ошибка запуска", self.last_status_text)
             else:
                 self._finish_close_when_idle()
             return False
 
-    def start_sorting_thread(self):
-        """Запускает сортировку в фоновом потоке."""
-        path = self.entry_path.get()
+    def _validate_operation_path(self) -> str | None:
+        path = self.selected_path
         if not path or not os.path.isdir(path) or is_reparse_point(path):
-            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
-            return
+            messagebox.showwarning(
+                "Внимание", "Выберите существующую обычную папку без symlink/reparse point."
+            )
+            return None
+        return path
 
-        if not self._try_acquire_sort_lock():
+    def start_sorting_thread(self):
+        path = self._validate_operation_path()
+        if path is None or not self._try_acquire_sort_lock():
             return
-
         self.cancel_event.clear()
+        self.operation_state = "Sorting"
+        self.last_status_text = "Сортировка выполняется. Файлы перемещаются по правилам конфигурации."
         self.set_gui_state("disabled")
+        self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
-
-        # Сохраняем путь
         save_last_directory(path)
-
         self._start_worker(self._run_sorting, (path, False))
 
     def start_analysis_thread(self):
-        """Запускает анализ (dry-run) в фоновом потоке."""
-        path = self.entry_path.get()
-        if not path or not os.path.isdir(path) or is_reparse_point(path):
-            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
+        path = self._validate_operation_path()
+        if path is None or not self._try_acquire_sort_lock():
             return
-
-        if not self._try_acquire_sort_lock():
-            return
-
         self.cancel_event.clear()
+        self.operation_state = "Scanning"
+        self.last_status_text = "Предварительный анализ выполняется. Файлы не перемещаются."
         self.set_gui_state("disabled")
+        self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
-
+        save_last_directory(path)
         self._start_worker(self._run_sorting, (path, True))
 
     def cancel_sorting(self):
-        """Отменяет текущую сортировку."""
+        if not self.sorting_in_progress:
+            return
         self.cancel_event.set()
-        logger.info("Отмена сортировки запрошена пользователем...")
+        self.operation_state = "Cancelling"
+        self.last_status_text = "Запрос отмены отправлен. Операция завершится после безопасной точки остановки."
+        logger.info("Отмена операции запрошена пользователем.")
+        self.refresh_views()
 
     def _run_sorting(self, path: str, dry_run: bool):
-        """Запускает сортировку и обновляет UI по завершению."""
         try:
             start_time = time.perf_counter()
             try:
@@ -599,206 +376,296 @@ class SmartSorterApp(ctk.CTk):
                 logger.warning("Не удалось подсчитать файлы перед сортировкой: %s", scan_error)
                 files_found = 0
 
-            def update_progress(val):
-                self._queue_progress_update(val)
+            def update_progress(value):
+                self._queue_progress_update(value)
 
             moved, errors, skipped, duplicates = sort_directory(
-                path,
-                silent=False,
-                dry_run=dry_run,
-                progress_callback=update_progress,
-                cancel_flag=self.cancel_event,
+                path, silent=False, dry_run=dry_run,
+                progress_callback=update_progress, cancel_flag=self.cancel_event,
             )
-
-            # Карантин перемещает файлы внутри выбранной папки, поэтому не
-            # заявляем об освобождении места. Скорость измеряется по времени прохода.
             elapsed = max(time.perf_counter() - start_time, 0.001)
             speed = files_found / elapsed
-            # Completion callback всегда выполняется, чтобы освободить sorting_lock.
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_STATS, (files_found, duplicates, errors, speed))
             )
             self._ui_event_dispatcher.publish(
-                UIEvent(
-                    UI_EVENT_SORTING_DONE,
-                    (moved, errors, skipped, duplicates, dry_run),
-                )
+                UIEvent(UI_EVENT_SORTING_DONE, (moved, errors, skipped, duplicates, dry_run))
             )
-        except Exception as e:
-            logger.error("Критическая ошибка при обработке: %s", e)
+        except Exception:
+            logger.exception("Критическая ошибка при обработке папки")
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_SORTING_DONE, (0, 1, 0, 0, dry_run))
             )
 
     def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
-        """Обработчик завершения сортировки."""
         self._release_sort_lock()
         if self._closing:
             self._finish_close_when_idle()
             return
+
+        cancelled = self.cancel_event.is_set()
+        self.last_result = {
+            "moved": moved, "errors": errors, "skipped": skipped,
+            "duplicates": duplicates, "dry_run": dry_run, "cancelled": cancelled,
+        }
+        self.progress_bar.stop()
         self.progress_bar.set(1.0)
+        if dry_run and not cancelled:
+            self.operation_state = "PreviewReady"
+            self.last_status_text = (
+                f"Анализ завершён: к перемещению {moved}, дубликатов {duplicates}, "
+                f"пропущено {skipped}, ошибок {errors}."
+            )
+        elif cancelled:
+            self.operation_state = "Cancelled"
+            self.last_status_text = (
+                f"Операция отменена. Выполнено/перемещено: {moved}; "
+                f"дубликатов: {duplicates}; ошибок: {errors}; пропущено: {skipped}."
+            )
+        elif errors and moved:
+            self.operation_state = "PartiallyCompleted"
+            self.last_status_text = (
+                f"Частичное завершение: перемещено {moved}, ошибок {errors}, "
+                f"дубликатов {duplicates}, пропущено {skipped}."
+            )
+        elif errors:
+            self.operation_state = "Failed"
+            self.last_status_text = f"Операция завершилась с ошибками: {errors}."
+        else:
+            self.operation_state = "Completed"
+            self.last_status_text = (
+                f"Сортировка завершена: перемещено {moved}, дубликатов в карантине {duplicates}, "
+                f"пропущено {skipped}."
+            )
+        logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
-        if dry_run:
-            messagebox.showinfo(
-                "Анализ завершен",
-                f"Результаты предварительного анализа:\n\n"
-                f"Будет перемещено файлов: {moved}\n"
-                f"Дубликатов (планируется переместить в карантин): {duplicates}\n"
-                f"Пропущено: {skipped}\n"
-                f"Ошибок моделирования: {errors}\n\n"
-                f"Детали смотрите в журнале операций.",
-            )
-        else:
-            if self.cancel_event.is_set():
-                messagebox.showinfo("Отменено", "Сортировка была отменена пользователем.")
-            elif errors > 0:
-                messagebox.showwarning(
-                    "Сортировка с ошибками",
-                    f"Перемещено: {moved}\n"
-                    f"Дубликатов перемещено в карантин: {duplicates}\n"
-                    f"Ошибок: {errors}\n"
-                    f"Пропущено: {skipped}\n\n"
-                    f"Подробности в журнале операций.",
-                )
-            elif moved > 0:
-                messagebox.showinfo(
-                    "Успех",
-                    f"Сортировка завершена!\n"
-                    f"Перемещено файлов: {moved}\n"
-                    f"Дубликатов перемещено в карантин: {duplicates}\n"
-                    f"Пропущено: {skipped}",
-                )
-            else:
-                messagebox.showinfo("Результат", "В папке уже идеальный порядок!")
-
     def start_undo_thread(self):
-        """Запускает откат сортировки в фоновом потоке."""
-        path = self.entry_path.get()
-        if not path or not os.path.isdir(path) or is_reparse_point(path):
-            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
+        path = self._validate_operation_path()
+        if path is None:
             return
-
         log_path = os.path.join(path, "sort_log.json")
         if not os.path.exists(log_path):
-            messagebox.showinfo(
-                "Инфо",
-                "История сортировки (sort_log.json) не найдена. Откат невозможен.",
-            )
+            messagebox.showinfo("Информация", "Журнал восстановления sort_log.json не найден. Откат невозможен.")
             return
-
         if not messagebox.askyesno(
-            "Подтверждение отката", "Вы действительно хотите вернуть файлы на свои места?"
+            "Подтверждение отката", "Вернуть файлы на исходные места согласно текущему журналу?"
         ):
             return
-
         if not self._try_acquire_sort_lock():
             return
-
+        self.operation_state = "UndoRunning"
+        self.last_status_text = "Восстановление файлов выполняется."
         self.set_gui_state("disabled")
+        self.progress_bar.stop()
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start()
-
         self._start_worker(self._run_undo, (path,))
 
     def _run_undo(self, path: str):
-        """Запускает откат и обновляет UI."""
         try:
-            undone, errors = undo_sorting(path)
-            self._ui_event_dispatcher.publish(
-                UIEvent(UI_EVENT_UNDO_DONE, (undone, errors))
-            )
-        except Exception as e:
-            logger.error("Критическая ошибка при отмене сортировки: %s", e)
-            self._ui_event_dispatcher.publish(
-                UIEvent(UI_EVENT_UNDO_DONE, (0, 1))
-            )
+            restored, errors = undo_sorting(path)
+            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_UNDO_DONE, (restored, errors)))
+        except Exception:
+            logger.exception("Критическая ошибка при восстановлении файлов")
+            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_UNDO_DONE, (0, 1)))
 
-    def _undo_done(self, undone: int, errors: int):
-        """Обработчик завершения отката."""
+    def _undo_done(self, restored: int, errors: int):
         self._release_sort_lock()
         if self._closing:
             self._finish_close_when_idle()
             return
         self.progress_bar.stop()
         self.progress_bar.set(0.0)
+        self.last_result = {"restored": restored, "errors": errors, "dry_run": False}
+        if errors:
+            self.operation_state = "PartiallyCompleted" if restored else "Failed"
+            self.last_status_text = f"Undo: восстановлено {restored}, ошибок {errors}. Проверьте журнал."
+        elif restored:
+            self.operation_state = "Completed"
+            self.last_status_text = f"Undo завершён: восстановлено {restored} файлов."
+        else:
+            self.operation_state = "Completed"
+            self.last_status_text = "В журнале не осталось файлов, доступных для восстановления."
+        logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
-        if errors > 0:
-            messagebox.showwarning(
-                "Откат завершен с ошибками",
-                f"Успешно возвращено файлов: {undone}\n"
-                f"Ошибок перемещения: {errors}\n\n"
-                f"Детали смотрите в журнале операций.",
-            )
-        elif undone > 0:
-            messagebox.showinfo(
-                "Успех",
-                f"Откат сортировки успешно завершен!\n"
-                f"Возвращено файлов на исходные места: {undone}",
-            )
-        else:
-            messagebox.showinfo("Результат", "Файлы для отмены не найдены.")
-
     def toggle_monitoring(self):
-        """Включает/выключает фоновое слежение за папкой."""
-        path = self.entry_path.get()
-
-        if not path or not os.path.isdir(path) or is_reparse_point(path):
-            messagebox.showwarning("Внимание", "Выберите обычную папку без symlink/reparse point.")
-            return
-
-        if not self.poll_monitor.is_monitoring and not self.watchdog_monitor.is_monitoring:
-            # Включаем
-            config = get_config()
-            use_watchdog = config.get("monitoring", {}).get("use_watchdog", False)
-
-            if use_watchdog and self.watchdog_monitor.is_available:
-                self.watchdog_monitor.start(path)
-                self._use_watchdog = True
-                logger.info("Запущен watchdog мониторинг для: %s", path)
-            else:
-                interval = config.get("monitoring", {}).get("poll_interval_ms", 5000)
-                self.poll_monitor.start(path, interval)
-                self._use_watchdog = False
-                logger.info("Запущен polling мониторинг для: %s (интервал: %d мс)", path, interval)
-
-            self.btn_monitor.configure(
-                text="⏹ Стоп",
-                fg_color="#e74c3c",
-                hover_color="#c0392b",
-            )
-            self.entry_path.configure(state="disabled")
-            self.btn_browse.configure(state="disabled")
-            self.btn_analyze.configure(state="disabled")
-            self.btn_start.configure(state="disabled")
-            self.btn_undo.configure(state="disabled")
-        else:
-            # Выключаем
+        """Stop is always available even if the watched path disappeared."""
+        if self.is_monitoring:
             if self._use_watchdog:
                 self.watchdog_monitor.stop()
             else:
                 self.poll_monitor.stop()
+            self._monitor_path = ""
+            logger.info("Автоматический мониторинг остановлен.")
+            self.refresh_views()
+            return
 
-            self.btn_monitor.configure(
-                text="👁 Слежение",
-                fg_color="#3498db",
-                hover_color="#2980b9",
-            )
-            self.entry_path.configure(state="normal")
-            self.btn_browse.configure(state="normal")
-            self.btn_analyze.configure(state="normal")
-            self.btn_start.configure(state="normal")
-            self.btn_undo.configure(state="normal")
+        path = self._validate_operation_path()
+        if path is None:
+            return
+        if self.sorting_in_progress:
+            messagebox.showwarning("Операция занята", "Дождитесь завершения текущей операции.")
+            return
+
+        try:
+            config = self.get_config()
+            monitoring = config.get("monitoring", {})
+            use_watchdog = bool(monitoring.get("use_watchdog", False))
+            if use_watchdog and self.watchdog_monitor.is_available:
+                self.watchdog_monitor.start(path)
+                self._use_watchdog = True
+                self._monitor_mode = "Watchdog"
+            else:
+                interval = monitoring.get("poll_interval_ms", 5000)
+                self.poll_monitor.start(path, interval)
+                self._use_watchdog = False
+                self._monitor_mode = "Polling"
+            self._monitor_path = path
+            logger.info("Мониторинг запущен: %s (%s)", path, self._monitor_mode)
+        except Exception as exc:
+            logger.exception("Не удалось изменить состояние мониторинга")
+            messagebox.showerror("Ошибка мониторинга", str(exc))
+        self.refresh_views()
 
     def _auto_sort_callback(self, path: str):
-        """Callback для авто-слежения. Запускает сортировку без UI."""
+        """Callback для мониторинга; core lock сериализует файловые операции."""
         try:
-            sort_directory(
-                path,
-                silent=True,
-                dry_run=False,
-                cancel_flag=self.cancel_event,
-            )
-        except Exception as e:
-            logger.error("Ошибка в авто-слежении: %s", e)
+            sort_directory(path, silent=True, dry_run=False, cancel_flag=self.cancel_event)
+        except Exception:
+            logger.exception("Ошибка автоматической сортировки")
+
+    def _setup_drag_drop(self):
+        try:
+            from tkinterdnd2 import DND_FILES, TkinterDnD
+            TkinterDnD._require(self)
+            self.drop_target_register(DND_FILES)
+            self.dnd_bind("<<Drop>>", self._on_drop)
+            logger.info("Drag & Drop включён")
+        except (ImportError, RuntimeError, tk.TclError, AttributeError) as exc:
+            logger.info("Drag & Drop недоступен; используйте кнопку «Обзор»: %s", exc)
+
+    def _on_drop(self, event):
+        try:
+            dropped_paths = self.tk.splitlist(event.data)
+            if len(dropped_paths) != 1 or not os.path.isdir(dropped_paths[0]):
+                logger.warning("Перетащите в окно одну существующую папку")
+                return
+            folder_path = os.path.abspath(dropped_paths[0])
+            if is_reparse_point(folder_path):
+                logger.warning("Папка symlink/reparse point не может быть рабочим корнем")
+                return
+            self.entry_path.configure(state="normal")
+            self.entry_path.delete(0, tk.END)
+            self.entry_path.insert(0, folder_path)
+            save_last_directory(folder_path)
+            logger.info("Папка перетащена: %s", folder_path)
+            self.refresh_views()
+        except (tk.TclError, OSError, TypeError):
+            logger.exception("Ошибка Drag & Drop")
+
+    def _setup_logging(self):
+        logger.setLevel(logging.INFO)
+        self.log_handler = TextHandler(max_records=1000)
+        self.log_handler.setLevel(logging.INFO)
+        self.log_handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
+        )
+        logger.addHandler(self.log_handler)
+
+    def _append_log_batch(self, messages: list[str]):
+        if messages:
+            self.views["sorting"].append_messages(messages)
+
+    def _queue_progress_update(self, value: float):
+        try:
+            progress = max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        with self._progress_lock:
+            self._pending_progress = progress
+
+    def _drain_ui_updates(self):
+        """Updates widgets and dispatches worker events on the Tk main thread."""
+        self._ui_pump_after_id = None
+        if self._closing:
+            return
+        try:
+            messages = self.log_handler.drain()
+            if messages:
+                self._append_log_batch(messages)
+            with self._progress_lock:
+                progress = self._pending_progress
+                self._pending_progress = None
+            if progress is not None:
+                self.progress_bar.set(progress)
+            self._dispatch_ui_events()
+        except tk.TclError:
+            return
+        if not self._closing:
+            try:
+                self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
+            except tk.TclError:
+                self._ui_pump_after_id = None
+
+    def _dispatch_ui_events(self, *, closing: bool = False):
+        dispatcher = getattr(self, "_ui_event_dispatcher", None)
+        if dispatcher is None:
+            return
+        for event in dispatcher.drain():
+            if closing or self._closing:
+                if event.name in (UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE):
+                    self._release_sort_lock()
+                continue
+            try:
+                if event.name == UI_EVENT_STATS:
+                    self.update_stats(*event.args)
+                elif event.name == UI_EVENT_SORTING_DONE:
+                    self._sorting_done(*event.args)
+                elif event.name == UI_EVENT_UNDO_DONE:
+                    self._undo_done(*event.args)
+                else:
+                    logger.warning("Неизвестное UI-событие: %s", event.name)
+            except Exception:
+                logger.exception("Ошибка обработки UI-события: %s", event.name)
+
+    def _on_close(self):
+        if self._closing:
+            return
+        self._closing = True
+        if self._ui_pump_after_id is not None:
+            try:
+                self.after_cancel(self._ui_pump_after_id)
+            except tk.TclError:
+                pass
+            self._ui_pump_after_id = None
+        self.cancel_event.set()
+        try:
+            self.poll_monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки Polling при закрытии")
+        try:
+            self.watchdog_monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки Watchdog при закрытии")
+        handler = getattr(self, "log_handler", None)
+        if handler:
+            logger.removeHandler(handler)
+            handler.close()
+        self._finish_close_when_idle()
+
+    def _finish_close_when_idle(self):
+        dispatcher = getattr(self, "_ui_event_dispatcher", None)
+        if dispatcher is not None:
+            self._dispatch_ui_events(closing=True)
+        if (
+            self.sorting_lock.locked()
+            or self.poll_monitor._lock.locked()
+            or self.watchdog_monitor._lock.locked()
+        ):
+            self.after(100, self._finish_close_when_idle)
+            return
+        if dispatcher is not None:
+            dispatcher.close()
+        self.destroy()

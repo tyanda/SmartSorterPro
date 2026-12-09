@@ -1,6 +1,6 @@
 # SmartSorterPro — UI/UX Redesign Specification
 
-**Document status:** Design proposal / implementation not started by this documentation change  
+**Document status:** Owner-approved NEXUS implementation baseline; UI integration committed, manual visual QA pending  
 **Product target:** SmartSorterPro v4 → planned 4.3.0 UI direction  
 **Platform:** Windows 10/11 desktop  
 **UI stack:** Existing Python + CustomTkinter  

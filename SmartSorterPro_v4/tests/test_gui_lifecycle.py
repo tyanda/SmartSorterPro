@@ -168,10 +168,10 @@ def test_gui_stats_report_real_counts_errors_and_speed():
     app = FakeApp()
     SmartSorterApp.update_stats(app, files=12, duplicates=3, errors=1, speed=4.5)
 
-    assert app.stats_labels["files"].text == "📁 Файлов в папке: 12"
-    assert app.stats_labels["duplicates"].text == "📦 Дубликатов: 3"
-    assert app.stats_labels["errors"].text == "⚠ Ошибок: 1"
-    assert app.stats_labels["speed"].text == "⚡ Скорость: 4.5 файлов/сек"
+    assert app.stats_labels["files"].text == "12"
+    assert app.stats_labels["duplicates"].text == "3"
+    assert app.stats_labels["errors"].text == "1"
+    assert app.stats_labels["speed"].text == "4.5 /с"
 
 
 def test_watchdog_moved_event_rescans_watched_root_not_destination_folder(

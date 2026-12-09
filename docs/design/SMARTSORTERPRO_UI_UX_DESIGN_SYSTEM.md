@@ -1,6 +1,6 @@
 # SmartSorterPro UI/UX — Design System
 
-**Status:** Proposed baseline for owner approval. Not yet implemented in the application.  
+**Status:** Owner-approved baseline, implemented as Python tokens; manual visual QA pending.  
 **Direction:** NEXUS / Dark Graphite — restrained, minimal, Windows desktop.
 
 ## 1. Visual principles
