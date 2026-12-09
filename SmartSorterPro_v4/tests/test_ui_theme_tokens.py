@@ -3,6 +3,7 @@ import re
 from gui.theme.colors import COLORS
 from gui.theme.metrics import CONTENT_PADDING, NAV_WIDTH, RADIUS, SPACE, WINDOW
 from gui.theme.typography import FONT_SIZES
+from gui.components.responsive_grid import metric_columns_for_width
 
 
 def test_color_tokens_are_valid_light_dark_pairs():
@@ -32,3 +33,9 @@ def test_single_brand_accent_is_separate_from_semantic_status_colors():
     assert "accent_hover" in COLORS
     assert {"success", "warning", "error"} <= set(COLORS)
     assert COLORS["accent"] != COLORS["success"]
+
+
+def test_metric_grid_switches_to_two_columns_at_compact_widths():
+    assert metric_columns_for_width(759) == 2
+    assert metric_columns_for_width(760) == 4
+    assert metric_columns_for_width(1180) == 4
