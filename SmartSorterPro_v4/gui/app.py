@@ -520,15 +520,43 @@ class SmartSorterApp(ctk.CTk):
             ]
 
     def _stop_monitoring(self) -> None:
-        """Cancel the active generation before stopping its monitor instance."""
+        """Cancel the active generation and stop it without blocking the Tk thread."""
         event = self.current_monitor_event
         if event is not None:
             event.set()
         self.current_monitor_event = None
 
-        monitor = self.watchdog_monitor if self._use_watchdog else self.poll_monitor
+        use_watchdog = self._use_watchdog
+        monitor = self.watchdog_monitor if use_watchdog else self.poll_monitor
+        self.poll_monitor = None
+        self.watchdog_monitor = None
+
         try:
-            if monitor is not None:
+            if monitor is not None and use_watchdog:
+                # WatchdogMonitor.stop() joins its observer for up to five
+                # seconds. Keep that wait off Tk's main thread and track it
+                # with a lock so shutdown still waits for the stop to finish.
+                stop_lock = threading.Lock()
+                stop_lock.acquire()
+                with self._monitor_locks_guard:
+                    self._retired_monitor_locks.append(stop_lock)
+
+                def stop_watchdog():
+                    try:
+                        monitor.stop()
+                    except Exception:
+                        logger.exception("Ошибка остановки Watchdog")
+                    finally:
+                        stop_lock.release()
+
+                worker = threading.Thread(target=stop_watchdog, daemon=True)
+                try:
+                    worker.start()
+                except Exception:
+                    stop_lock.release()
+                    logger.exception("Не удалось запустить фоновую остановку Watchdog")
+                    monitor.stop()
+            elif monitor is not None:
                 monitor.stop()
         except Exception:
             logger.exception("Ошибка остановки автоматического мониторинга")
