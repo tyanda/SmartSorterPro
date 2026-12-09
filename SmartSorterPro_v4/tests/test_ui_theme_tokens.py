@@ -48,3 +48,45 @@ def test_wraplength_tracks_available_width_and_respects_bounds():
     assert wraplength_for_width(180) == 144
     assert wraplength_for_width(20) == 1
     assert wraplength_for_width(5000) == 760
+
+
+
+def _relative_luminance(hex_color):
+    channels = [
+        int(hex_color[index:index + 2], 16) / 255
+        for index in (1, 3, 5)
+    ]
+    linear = [
+        channel / 12.92 if channel <= 0.04045
+        else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in channels
+    ]
+    return (
+        0.2126 * linear[0]
+        + 0.7152 * linear[1]
+        + 0.0722 * linear[2]
+    )
+
+
+def _contrast_ratio(first, second):
+    lighter, darker = sorted(
+        (_relative_luminance(first), _relative_luminance(second)),
+        reverse=True,
+    )
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_text_tokens_meet_wcag_aa_on_app_and_surface_backgrounds():
+    for token in ("text", "text_secondary", "text_muted"):
+        light_foreground, dark_foreground = COLORS[token]
+        light_backgrounds = (COLORS["app"][0], COLORS["surface"][0])
+        dark_backgrounds = (COLORS["app"][1], COLORS["surface"][1])
+
+        for background in light_backgrounds:
+            assert _contrast_ratio(light_foreground, background) >= 4.5, (
+                token, light_foreground, background
+            )
+        for background in dark_backgrounds:
+            assert _contrast_ratio(dark_foreground, background) >= 4.5, (
+                token, dark_foreground, background
+            )
