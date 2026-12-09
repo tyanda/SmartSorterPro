@@ -29,10 +29,10 @@
 - [x] Показывать ошибку установки зависимостей и не продолжать запуск после неудачной установки.
 - [x] Отменять запланированный polling callback и блокировать запуск новых callback после остановки.
 - [x] Обрабатывать Watchdog move events и направлять повторную сортировку в исходную наблюдаемую папку.
-- [x] Утвердить NEXUS / Dark Graphite design tokens и Dashboard concept.
-- [x] Интегрировать единый Application Shell и семь экранов NEXUS.
-- [ ] Выполнить NEXUS GUI acceptance по [SMARTSORTERPRO_NEXUS_WINDOWS_GUI_ACCEPTANCE_4_3.md](verification/SMARTSORTERPRO_NEXUS_WINDOWS_GUI_ACCEPTANCE_4_3.md): все семь экранов, shell, темы, клавиатура/фокус, resize и DPI 100/125/150/200% на реальной Windows-системе.
-- [ ] Проверить Drag & Drop, Polling и Watchdog на реальной Windows-системе при включении/выключении мониторинга и закрытии окна по разделу 6 NEXUS GUI acceptance checklist.
+- [x] Утвердить Dark Graphite design tokens и Dashboard concept.
+- [x] Интегрировать единый Application Shell и семь экранов SmartSorterPro UI.
+- [ ] Выполнить Windows GUI acceptance по [SMARTSORTERPRO_SmartSorterPro UI_WINDOWS_GUI_ACCEPTANCE_4_3.md](verification/SMARTSORTERPRO_SmartSorterPro UI_WINDOWS_GUI_ACCEPTANCE_4_3.md): все семь экранов, shell, темы, клавиатура/фокус, resize и DPI 100/125/150/200% на реальной Windows-системе.
+- [ ] Проверить Drag & Drop, Polling и Watchdog на реальной Windows-системе при включении/выключении мониторинга и закрытии окна по разделу 6 Windows GUI acceptance checklist.
 
 ## P2 — классификатор и защита проектов
 
