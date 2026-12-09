@@ -1,11 +1,11 @@
 # SmartSorterPro UI/UX Design
 
-This directory is the source of truth for the SmartSorterPro NEXUS UI/UX system, implementation evidence and remaining acceptance gates. It distinguishes implemented interface behavior from backend capabilities that still require separate work.
+This directory is the source of truth for the SmartSorterPro UI UI/UX system, implementation evidence and remaining acceptance gates. It distinguishes implemented interface behavior from backend capabilities that still require separate work.
 
 ## Read in this order
 
 1. [Phase 0 baseline audit](./SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md)
-2. [Unified NEXUS implementation report](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_REPORT_2026-12-09.md)
+2. [Unified UI implementation report](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_REPORT_2026-12-09.md)
 3. [UI event dispatcher foundation](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md)
 4. [Dashboard concept v1 review](./SMARTSORTERPRO_UI_UX_DASHBOARD_CONCEPT_V1.md)
 5. [Redesign specification](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md)
@@ -21,13 +21,13 @@ This directory is the source of truth for the SmartSorterPro NEXUS UI/UX system,
 Baseline inspected on `main` at commit `aa557e210fc110a5529be344c09c918a24bc8897`:
 - Active application: `SmartSorterPro_v4/`.
 - UI toolkit: CustomTkinter.
-- At this Phase 0 baseline, the GUI was a single screen concentrated in `SmartSorterPro_v4/gui/app.py`; the NEXUS Shell and seven view modules were introduced in commit `9e090429b6f254474dbd3fb87a0dd26e0de368a8`.
+- At this Phase 0 baseline, the GUI was a single screen concentrated in `SmartSorterPro_v4/gui/app.py`; the Application Shell and seven view modules were introduced in commit `9e090429b6f254474dbd3fb87a0dd26e0de368a8`.
 - The current analysis API returns summary counters, not a structured per-file preview model.
 - The selected folder has a single current recovery journal (`sort_log.json`), not a multi-run history archive.
-- NEXUS tokens, Application Shell and all seven view modules are implemented in the active GUI. Windows visual/DPI/manual interaction acceptance remains outstanding.
+- design tokens, Application Shell and all seven view modules are implemented in the active GUI. Windows visual/DPI/manual interaction acceptance remains outstanding.
 - Core sorting, Undo, path-safety and monitoring modules already contain data-safety behavior that the redesign must preserve.
 - The Phase 0 audit is source-level only; no Python or Windows GUI tests were run as part of it.
 
 ## Decision status
 
-NEXUS / Dark Graphite and Dashboard concept v1 were approved by the owner and implemented in the active GUI. Windows visual review, keyboard/focus review and DPI checks remain outstanding. The universal skill is imported as supplied; project-specific constraints live in its adapter.
+Dark Graphite and Dashboard concept v1 were approved by the owner and implemented in the active GUI. Windows visual review, keyboard/focus review and DPI checks remain outstanding. The universal skill is imported as supplied; project-specific constraints live in its adapter.
