@@ -1,4 +1,4 @@
-"""SmartSorterPro NEXUS application views."""
+"""SmartSorterPro application views."""
 
 VIEW_METADATA = (
     ("dashboard", "Обзор", "Dashboard", "Состояние рабочей папки и следующий безопасный шаг."),
