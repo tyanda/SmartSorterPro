@@ -55,10 +55,11 @@ class AnalysisView(BaseView):
         self.preview_note.pack(fill="x", padx=16, pady=(0, 14))
         bind_responsive_wraplength(self.preview_note, note, horizontal_padding=32)
         self.state_label = ctk.CTkLabel(
-            self, text="Ожидание анализа.", anchor="w",
+            self, text="Ожидание анализа.", anchor="w", justify="left", wraplength=720,
             text_color=COLORS["text_secondary"], font=make_font("body"),
         )
         self.state_label.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 20))
+        bind_responsive_wraplength(self.state_label, self, horizontal_padding=48)
 
     def refresh(self):
         result = self.app.last_result
