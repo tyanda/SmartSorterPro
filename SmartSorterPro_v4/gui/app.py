@@ -754,7 +754,9 @@ class SmartSorterApp(ctk.CTk):
             self.after(100, self._finish_close_when_idle)
             return
 
-        self._prune_retired_monitor_locks()
+        prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
+        if callable(prune_locks):
+            prune_locks()
         if dispatcher is not None:
             dispatcher.close()
         self.destroy()
