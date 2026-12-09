@@ -8,6 +8,11 @@ from gui.theme.tokens import COLORS, RADIUS, make_font
 from gui.views.base import BaseView
 
 
+def operation_can_be_cancelled(operation_state: str, cancel_requested: bool) -> bool:
+    """Only manual sort and dry-run analysis support cooperative cancellation."""
+    return operation_state in {"Sorting", "Scanning"} and not cancel_requested
+
+
 class SortingView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
@@ -93,5 +98,7 @@ class SortingView(BaseView):
         allowed = self.app.is_selected_path_valid and not busy and not self.app.is_monitoring
         self.start_button.configure(state="normal" if allowed else "disabled")
         self.cancel_button.configure(
-            state="normal" if busy and not self.app.cancel_event.is_set() else "disabled"
+            state="normal" if operation_can_be_cancelled(
+                self.app.operation_state, self.app.cancel_event.is_set()
+            ) else "disabled"
         )
