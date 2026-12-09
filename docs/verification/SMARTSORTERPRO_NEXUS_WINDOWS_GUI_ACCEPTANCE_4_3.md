@@ -1,7 +1,7 @@
-# SmartSorterPro NEXUS 4.3.0 — Windows GUI Manual Acceptance
+# SmartSorterPro SmartSorterPro 4.3.0 — Windows GUI Manual Acceptance
 
 **Status:** pending owner-run desktop verification  
-**Scope:** NEXUS Design Tokens, Application Shell, Dashboard and seven views  
+**Scope:** Design Tokens, Application Shell, Dashboard and seven views  
 **Build baseline:** `main` after UI integration commit `9e090429b6f254474dbd3fb87a0dd26e0de368a8`  
 **Purpose:** verify actual desktop rendering and interaction that CI smoke tests cannot establish.
 
@@ -26,7 +26,7 @@ Record before testing:
 - [ ] Left navigation remains visible and does not overlap the page content.
 - [ ] Selecting each navigation item opens the correct page and updates the page heading.
 - [ ] Repeated navigation does not create duplicate views, stale overlays or broken controls.
-- [ ] Header, navigation, cards, borders and text use the NEXUS token system consistently.
+- [ ] Header, navigation, cards, borders and text use the design token system consistently.
 - [ ] No white-on-white, invisible, clipped, overlapping or unexpectedly truncated controls.
 - [ ] Resize the window smaller and larger; content remains reachable and does not overlap.
 - [ ] Maximize and restore the window; layout remains stable.
@@ -145,7 +145,7 @@ Record:
 - Relevant application logs and exact reproduction steps.
 - Any skipped test and the reason.
 
-**Acceptance rule:** do not mark NEXUS GUI acceptance complete until all applicable checks pass on a real Windows desktop. Automated CI success is necessary but is not a substitute for this manual review.
+**Acceptance rule:** do not mark Windows GUI acceptance complete until all applicable checks pass on a real Windows desktop. Automated CI success is necessary but is not a substitute for this manual review.
 
 ## 9. Relationship to existing acceptance
 
