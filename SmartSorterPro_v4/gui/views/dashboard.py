@@ -5,7 +5,7 @@ import customtkinter as ctk
 
 from core.path_utils import is_reparse_point
 from gui.components.metric_card import MetricCard
-from gui.components.responsive_grid import bind_responsive_metric_grid
+from gui.components.responsive_grid import bind_responsive_metric_grid, bind_responsive_wraplength
 from gui.components.surface_card import SurfaceCard
 from gui.theme.tokens import COLORS, RADIUS, make_font
 from gui.views.base import BaseView
@@ -47,12 +47,14 @@ class DashboardView(BaseView):
             self.action_card, text="СЛЕДУЮЩИЙ ШАГ", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
         ).grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 4))
-        ctk.CTkLabel(
+        self.action_description = ctk.CTkLabel(
             self.action_card,
             text="Сначала анализ. Файлы не перемещаются до отдельного запуска сортировки.",
             anchor="w", justify="left", wraplength=720,
             text_color=COLORS["text"], font=make_font("body"),
-        ).grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 12))
+        )
+        self.action_description.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 12))
+        bind_responsive_wraplength(self.action_description, self.action_card)
         self.analyze_button = ctk.CTkButton(
             self.action_card, text="Запустить анализ", height=40,
             command=self._start_analysis,
