@@ -54,6 +54,9 @@ class MonitorHarness:
     def _stop_monitoring(self):
         return SmartSorterApp._stop_monitoring(self)
 
+    def _auto_sort_callback(self, path, cancel_event):
+        return SmartSorterApp._auto_sort_callback(self, path, cancel_event)
+
     def after_cancel(self, _job):
         pass
 
