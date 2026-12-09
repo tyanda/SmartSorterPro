@@ -27,6 +27,22 @@ class MonitorHarness:
         }
         self.scheduled = []
         self.destroyed = False
+        self.controls_state = "normal"
+        self._progress_lock = threading.Lock()
+        self._pending_progress = None
+        self._ui_event_dispatcher = __import__(
+            "gui.services.ui_event_dispatcher", fromlist=["UIEventDispatcher"]
+        ).UIEventDispatcher()
+        self.progress_bar = type(
+            "ProgressBar",
+            (),
+            {
+                "stop": lambda _self: None,
+                "configure": lambda _self, **_kwargs: None,
+                "set": lambda _self, _value: None,
+            },
+        )()
+        self.worker = None
 
     @property
     def is_monitoring(self):
@@ -56,6 +72,26 @@ class MonitorHarness:
 
     def _auto_sort_callback(self, path, cancel_event):
         return SmartSorterApp._auto_sort_callback(self, path, cancel_event)
+
+    def _try_acquire_sort_lock(self):
+        return SmartSorterApp._try_acquire_sort_lock(self)
+
+    def _release_sort_lock(self):
+        return SmartSorterApp._release_sort_lock(self)
+
+    def set_gui_state(self, state):
+        return SmartSorterApp.set_gui_state(self, state)
+
+    def _run_sorting(self, path, dry_run):
+        return SmartSorterApp._run_sorting(self, path, dry_run)
+
+    def _queue_progress_update(self, value):
+        return SmartSorterApp._queue_progress_update(self, value)
+
+    def _start_worker(self, target, args):
+        self.worker = threading.Thread(target=target, args=args, daemon=False)
+        self.worker.start()
+        return True
 
     def after_cancel(self, _job):
         pass
@@ -94,26 +130,43 @@ def test_cancelled_manual_operation_does_not_cancel_auto_sort(monkeypatch, tmp_p
     import gui.app as app_module
 
     app = MonitorHarness(tmp_path)
-    app.sorting_in_progress = True
-    app.operation_state = "Sorting"
-    SmartSorterApp.cancel_sorting(app)
-    app.sorting_in_progress = False  # The cancelled worker has completed.
+    manual_entered = threading.Event()
+    manual_cancelled = threading.Event()
+    auto_events = []
 
+    def controlled_sort(_path, **kwargs):
+        cancel_flag = kwargs["cancel_flag"]
+        if cancel_flag is app.cancel_event:
+            manual_entered.set()
+            if cancel_flag.wait(2):
+                manual_cancelled.set()
+        else:
+            auto_events.append(cancel_flag)
+        return 0, 0, 0, 0
+
+    monkeypatch.setattr(app_module, "save_last_directory", lambda _path: None)
+    monkeypatch.setattr(app_module, "sort_directory", controlled_sort)
     monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
-    received = []
-    monkeypatch.setattr(
-        app_module,
-        "sort_directory",
-        lambda *args, **kwargs: received.append(kwargs["cancel_flag"]),
-    )
 
+    # Exercise the real manual-operation start and cancellation methods.
+    SmartSorterApp.start_sorting_thread(app)
+    assert manual_entered.wait(2)
+    SmartSorterApp.cancel_sorting(app)
+    app.worker.join(2)
+
+    assert not app.worker.is_alive()
+    assert manual_cancelled.is_set()
+    assert app.cancel_event.is_set()
+
+    # The manual worker has completed; release its UI-owned operation lock.
+    SmartSorterApp._release_sort_lock(app)
     monitor = _start(app)
     monitor._sort_callback(app.path)
 
-    assert len(received) == 1
-    assert received[0] is app.current_monitor_event
-    assert received[0] is not app.cancel_event
-    assert not received[0].is_set()
+    assert len(auto_events) == 1
+    assert auto_events[0] is app.current_monitor_event
+    assert auto_events[0] is not app.cancel_event
+    assert not auto_events[0].is_set()
 
     _stop(app)
 
