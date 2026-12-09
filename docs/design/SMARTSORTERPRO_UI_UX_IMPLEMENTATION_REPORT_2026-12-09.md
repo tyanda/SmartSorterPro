@@ -34,6 +34,15 @@
 - Settings includes the existing appearance selector and configuration summary, not a category/configuration editor.
 - Monitoring remains non-recursive as implemented by current Polling/Watchdog services.
 
-## Verification status
+## Verification
 
-This report is committed with the implementation. Update the CI result, exact test count and Windows visual/manual acceptance status after the corresponding workflow and owner-machine checks have completed. A successful compile/test/package workflow does not prove window layout, keyboard focus or DPI behavior on the owner's desktop.
+Windows CI: [run #172](https://github.com/tyanda/SmartSorterPro/actions/runs/48215894415) — **success**.
+
+- `python -m compileall -q .`: passed.
+- `python -m pytest -q tests`: **154 passed in 2.83s**.
+- EXE build and installer build: passed.
+- Packaged EXE smoke-test: passed.
+- CI install/uninstall: passed.
+- User settings sentinel preserved unchanged during uninstall.
+
+The workflow is automated build/package acceptance. It does not replace interactive GUI review on the owner's Windows desktop. Window composition, keyboard/focus, resize behavior and DPI scaling at 100/125/150/200% remain pending.

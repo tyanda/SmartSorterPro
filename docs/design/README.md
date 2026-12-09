@@ -1,6 +1,6 @@
 # SmartSorterPro UI/UX Design
 
-This directory is the source of truth for the planned full UI/UX redesign. It describes the target experience, tokens, component behavior, audit evidence and implementation gates. It does not claim that the planned interface has already been implemented.
+This directory is the source of truth for the SmartSorterPro NEXUS UI/UX system, implementation evidence and remaining acceptance gates. It distinguishes implemented interface behavior from backend capabilities that still require separate work.
 
 ## Read in this order
 
@@ -21,13 +21,13 @@ This directory is the source of truth for the planned full UI/UX redesign. It de
 Baseline inspected on `main` at commit `aa557e210fc110a5529be344c09c918a24bc8897`:
 - Active application: `SmartSorterPro_v4/`.
 - UI toolkit: CustomTkinter.
-- Current GUI is concentrated in `SmartSorterPro_v4/gui/app.py`; the planned shell, views and component packages are not yet present.
+- At this Phase 0 baseline, the GUI was a single screen concentrated in `SmartSorterPro_v4/gui/app.py`; the NEXUS Shell and seven view modules were introduced in commit `9e090429b6f254474dbd3fb87a0dd26e0de368a8`.
 - The current analysis API returns summary counters, not a structured per-file preview model.
 - The selected folder has a single current recovery journal (`sort_log.json`), not a multi-run history archive.
-- NEXUS tokens, Application Shell and seven view modules are implemented in the active GUI; Windows visual/DPI manual acceptance remains a separate check.
+- NEXUS tokens, Application Shell and all seven view modules are implemented in the active GUI. Windows visual/DPI/manual interaction acceptance remains outstanding.
 - Core sorting, Undo, path-safety and monitoring modules already contain data-safety behavior that the redesign must preserve.
 - The Phase 0 audit is source-level only; no Python or Windows GUI tests were run as part of it.
 
 ## Decision status
 
-The tokens and Dashboard composition are proposed for owner review. Implementation must not begin until the design direction is approved. The universal skill is imported as supplied; project-specific constraints live in its adapter.
+NEXUS / Dark Graphite and Dashboard concept v1 were approved by the owner and implemented in the active GUI. Windows visual review, keyboard/focus review and DPI checks remain outstanding. The universal skill is imported as supplied; project-specific constraints live in its adapter.

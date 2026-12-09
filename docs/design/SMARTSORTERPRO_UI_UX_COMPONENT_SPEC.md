@@ -1,6 +1,6 @@
 # SmartSorterPro UI/UX — Component Specification
 
-**Status:** Implemented component/view contract; manual visual acceptance remains pending.  
+**Status:** Application Shell, navigation, base views, surface cards and metric cards implemented; additional component requirements and manual visual acceptance remain pending.  
 **Parent documents:** [Redesign spec](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md), [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md).
 
 ## 1. Application shell

@@ -1,6 +1,6 @@
 # SmartSorterPro UI/UX — Design System
 
-**Status:** Owner-approved baseline, implemented as Python tokens; manual visual QA pending.  
+**Status:** Owner-approved and implemented as Python tokens; manual visual QA pending.  
 **Direction:** NEXUS / Dark Graphite — restrained, minimal, Windows desktop.
 
 ## 1. Visual principles
@@ -35,7 +35,7 @@ Semantic success/warning/error are not additional brand accents. Never rely on c
 
 - Body text: minimum 4.5:1.
 - Large text: minimum 3:1.
-- The proposed accent `#718C9D` against the dark application background `#17181A` is approximately 5.03:1.
+- The implemented accent `#718C9D` against the dark application background `#17181A` is approximately 5.03:1.
 - Use dark foreground text `#17181A` on the accent-filled primary button; white text on this accent is not sufficient for normal-size button text.
 - Verify hover, disabled, focus and semantic status combinations with a contrast checker before implementation sign-off. Do not assume the proposed palette passes every combination.
 
@@ -76,7 +76,7 @@ Semantic success/warning/error are not additional brand accents. Never rely on c
 ## 5. Layout and navigation
 
 - Seven top-level destinations maximum, with current location always visible.
-- Left navigation + header + central workspace is the default shell proposal.
+- Left navigation + header + central workspace is the implemented Application Shell.
 - A right inspector is optional and appears only when contextual detail materially helps.
 - Do not force a fixed desktop max-width if the content should use the available window; the skill's 1200–1280 px recommendation is a content measure, not a window cap.
 - The layout must be reviewed at 1024, 1280, 1440 and 1920 px.

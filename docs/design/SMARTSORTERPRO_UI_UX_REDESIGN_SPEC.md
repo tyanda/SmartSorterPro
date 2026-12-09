@@ -4,7 +4,7 @@
 **Product target:** SmartSorterPro v4 → planned 4.3.0 UI direction  
 **Platform:** Windows 10/11 desktop  
 **UI stack:** Existing Python + CustomTkinter  
-**Baseline inspected:** main at 807f566946bf15e5fa13e689bc8fb149a5cd1941
+**Phase 0 baseline inspected:** main at `aa557e210fc110a5529be344c09c918a24bc8897`; unified UI implementation: `9e090429b6f254474dbd3fb87a0dd26e0de368a8`
 
 ## 1. Product goal
 
@@ -41,18 +41,18 @@ Use seven top-level destinations, within the skill's 5–7 item limit:
 | Monitoring | Control and inspect automatic monitoring | Polling/watchdog state, watched path, last event/result |
 | Settings | Configure supported application preferences | Existing configuration, categories and monitor preferences |
 
-Navigation names are proposed. Before implementation, map each item to actual current service capabilities and configuration. A screen must not invent a new backend capability simply to fill its layout.
+Navigation names are approved and implemented. Each screen is mapped to actual current service capabilities and configuration. A screen must not invent a new backend capability simply to fill its layout.
 
 
 ## 3.1 Verified current-state boundaries
 
-The live baseline is a single CustomTkinter window. The current GUI has a folder selector, four summary metrics, Analyze/Sort/Cancel/Undo/Monitoring actions, a progress bar, an operation log and a System/Dark/Light appearance selector. The planned seven-view navigation is new work, not an existing capability.
+The Phase 0 baseline was a single CustomTkinter window with a folder selector, four summary metrics, Analyze/Sort/Cancel/Undo/Monitoring actions, progress, operation log and System/Dark/Light selector. The unified NEXUS implementation now replaces that single-screen layout with an Application Shell and seven separate views.
 
 Important limits for screen design:
 - The current `sort_directory(...)` API returns four counters, not a structured preview-row collection. A full Analysis table requires a separately designed read-only preview model/service. Do not change the core sort/Undo contract as an incidental UI task.
 - The current dry-run displays a summary dialog and logger details; it is not a searchable preview table.
 - The current folder contains at most one active `sort_log.json` recovery journal. There is no multi-run history archive. The first History view must therefore focus on the selected folder's recovery journal and Undo status. A historical archive is a separate future feature.
-- The current Settings UI exposes the appearance selector only. A full config editor is proposed functionality and must be mapped to existing configuration fields before implementation.
+- The current Settings view retains the appearance selector and displays a read-only summary of validated configuration. A full config editor is not implemented and must be mapped to existing configuration fields before any future implementation.
 - The current monitor implementation has Polling and optional Watchdog modes. They have independent lifecycle mechanics and must not be represented as a single vague "AI monitoring" feature.
 - Project Protection currently checks the selected folder, its parents and immediate child directories; it is not recursive.
 - The current window starts at 760×600 px with a 700×500 px minimum. New responsive targets are acceptance requirements, not current verified behavior.

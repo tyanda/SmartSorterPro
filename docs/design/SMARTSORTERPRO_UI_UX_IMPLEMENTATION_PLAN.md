@@ -1,6 +1,6 @@
 # SmartSorterPro — UI/UX Redesign Implementation Plan
 
-**Status:** Unified NEXUS UI implementation integrated on main; Windows CI and manual visual acceptance are being verified.  
+**Status:** Unified NEXUS UI implementation integrated on main; Windows CI passed; manual visual/keyboard/DPI acceptance on the owner's Windows desktop remains outstanding.  
 **Target direction:** SmartSorterPro NEXUS / Dark Graphite.  
 **Target product milestone:** proposed v4.3.0 UI refresh; do not change VERSION until release criteria are met.  
 **Working branch:** owner-designated main, subject to current repository policy and fresh HEAD/status checks.
@@ -41,12 +41,12 @@ Implementation deliberately does not invent a structured preview table, a multi-
 - No tests were run in this source-only audit.
 
 **Phase 0 / Phase 2 foundation status:**
-1. Worker completion delivery has been moved to a main-thread event dispatcher. See [Phase 2 event dispatcher verification](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md). Windows CI passed 147 tests and the complete package/install smoke workflow.
+1. Worker completion delivery has been moved to a main-thread event dispatcher. See [Phase 2 event dispatcher verification](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md). Windows CI run #171 passed 147 tests and the complete package/install smoke workflow. The unified NEXUS implementation is separately verified by run #172 with 154 passing tests.
 2. The Undo planned-vs-ambiguous journal-entry policy remains unresolved and must not be changed as part of UI work.
 3. The non-mutating structured preview model required by the Analysis table remains a separate design/service task.
 4. The first History view remains scoped to the current folder-local `sort_log.json`, not a multi-run archive.
 
-Phase 0 source audit is complete. Phase 2 has completed its first technical foundation (worker-to-main-thread event delivery); the application shell/navigation and Dashboard implementation remain the next UI work.
+Phase 0 source audit is complete. Phase 2 foundation and the unified NEXUS Shell, Dashboard and seven views are integrated on main. Windows CI run #172 passed; owner-machine visual, keyboard/focus and DPI acceptance remain.
 
 ## Phase 0 — Baseline and reconciliation
 
@@ -71,7 +71,7 @@ Exit gate:
 
 ## Phase 1 — Design direction and system approval
 
-**Goal:** approve the visual language and UX contract before layout implementation.
+**Goal:** approve the visual language and UX contract before layout implementation. **Status: owner-approved and implemented; manual acceptance pending.**
 
 Tasks:
 - Review this specification and proposed token set.
@@ -86,7 +86,7 @@ Deliverables:
 - Dashboard wireframe/mockup.
 - Screen-level user-flow/state matrix.
 
-**Dashboard concept v1:** generated and shared for review on 2026-12-09. It depicts the no-folder-selected state, disabled Analyze action, empty metrics and current Protection/Monitoring defaults. It is a visual proposal, not a running application screenshot or an approved implementation.
+**Dashboard concept v1:** generated, approved and implemented on 2026-12-09. It depicts the no-folder-selected state, disabled Analyze action, empty metrics and current Protection/Monitoring defaults. The reference image remains a concept artifact, not a running application screenshot.
 
 Exit gate:
 - Explicit owner approval of design direction and Dashboard composition.
@@ -98,7 +98,7 @@ Exit gate:
 
 **Completed foundation substage:** worker result delivery now uses `gui/services/ui_event_dispatcher.py`; worker methods do not call Tkinter `after()` for sorting/Undo completions. Shutdown drains completion events before destroying the root. The implementation and Windows CI evidence are recorded in [the event dispatcher verification](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md).
 
-**Remaining Phase 2 work:** add the visual application shell/navigation, define operation/monitor state presentation, then move Dashboard content behind the shell without changing core service contracts.
+**Unified implementation completed:** the visual Application Shell/navigation and Dashboard are implemented, operation/monitoring status is exposed through the app coordinator, and all seven views are wired. Windows CI run #172 passed. Remaining work is manual Windows visual/DPI/keyboard acceptance and separate backend/product tasks for structured Analysis preview, fuller History and editable Settings.
 
 Potential target structure (subject to code audit):
 ```text

@@ -14,7 +14,7 @@ Help the user identify the selected working folder, understand the next safe act
 
 The Dashboard is not a replacement for the Analysis, Sorting or Recovery views.
 
-## 2. Proposed hierarchy
+## 2. Implemented hierarchy
 
 1. **Persistent navigation:** Overview, Analysis, Sorting, Protection, History, Monitoring, Settings.
 2. **Page heading:** Dashboard / safe file organization.
@@ -83,13 +83,12 @@ The current application permits starting a real sort directly without a prior An
 - Status labels include text and an icon; color alone is insufficient.
 - Contrast checks for the proposed palette: steel accent `#718C9D` on background `#17181A` = 5.03:1; primary text `#EDEDED` on background = 15.18:1; secondary text `#A4A6A9` on surface `#1E1F22` = 6.75:1. Use `#17181A` foreground on the accent-filled primary button; `#EDEDED` on the accent is only about 3.02:1.
 
-## 7. Review gates
+## 7. Post-implementation acceptance gates
 
-Before implementation:
-- Approve or revise the navigation names and hierarchy.
-- Approve the one-accent Dark Graphite direction.
-- Approve the proposed Dashboard task and status placement.
-- Resolve whether Analysis remains recommended or becomes a mandatory preflight step.
+- Review the running Windows application at 1024 / 1280 / 1440 / 1920 px.
+- Verify Windows scaling at 100 / 125 / 150 / 200%.
+- Test keyboard navigation, focus visibility and dialog behavior.
 - Confirm that placeholders, Protection and Monitoring labels reflect actual source state.
+- Decide separately whether Analysis should ever become a mandatory preflight before sorting. Current implementation keeps Analysis as the recommended next action, not a new backend prerequisite.
 
-The mockup is not approved merely because it has been generated. The owner review is the Phase 1 design gate.
+The approved mockup remains a visual reference. Final acceptance requires a running application review on Windows.
