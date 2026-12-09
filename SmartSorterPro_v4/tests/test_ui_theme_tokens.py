@@ -45,5 +45,6 @@ def test_metric_grid_switches_to_two_columns_at_compact_widths():
 def test_wraplength_tracks_available_width_and_respects_bounds():
     assert wraplength_for_width(900) == 760
     assert wraplength_for_width(500) == 464
-    assert wraplength_for_width(180) == 220
+    assert wraplength_for_width(180) == 144
+    assert wraplength_for_width(20) == 1
     assert wraplength_for_width(5000) == 760
