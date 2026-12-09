@@ -5,6 +5,7 @@ import customtkinter as ctk
 
 from core.path_utils import is_reparse_point
 from gui.components.metric_card import MetricCard
+from gui.components.responsive_grid import bind_responsive_metric_grid
 from gui.components.surface_card import SurfaceCard
 from gui.theme.tokens import COLORS, RADIUS, make_font
 from gui.views.base import BaseView
@@ -63,16 +64,13 @@ class DashboardView(BaseView):
 
         metric_grid = ctk.CTkFrame(self, fg_color="transparent")
         metric_grid.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 16))
-        for col in range(4):
-            metric_grid.grid_columnconfigure(col, weight=1, uniform="dashboard-metric")
         self.metrics = {
             "files": MetricCard(metric_grid, "Файлы", "—", "Последний проход"),
             "duplicates": MetricCard(metric_grid, "Дубликаты", "—", "Карантин, не удаление"),
             "errors": MetricCard(metric_grid, "Ошибки", "—", "Последний проход"),
             "speed": MetricCard(metric_grid, "Скорость", "—", "Файлов в секунду"),
         }
-        for col, card in enumerate(self.metrics.values()):
-            card.grid(row=0, column=col, sticky="nsew", padx=6, pady=0)
+        bind_responsive_metric_grid(metric_grid, list(self.metrics.values()))
         self.app.stats_labels = {
             "files": self.metrics["files"].value_label,
             "duplicates": self.metrics["duplicates"].value_label,
