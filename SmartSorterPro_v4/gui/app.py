@@ -777,7 +777,13 @@ class SmartSorterApp(ctk.CTk):
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
 
-        locks = list(getattr(self, "_retired_monitor_locks", ()))
+        lock_guard = getattr(self, "_monitor_locks_guard", None)
+        if lock_guard is not None:
+            with lock_guard:
+                locks = list(self._retired_monitor_locks)
+        else:
+            locks = list(getattr(self, "_retired_monitor_locks", ()))
+
         for monitor_name in ("poll_monitor", "watchdog_monitor"):
             monitor = getattr(self, monitor_name, None)
             lock = getattr(monitor, "_lock", None)
