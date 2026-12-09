@@ -96,8 +96,13 @@ def test_text_tokens_meet_wcag_aa_on_app_and_surface_backgrounds():
 def test_semantic_status_text_meets_wcag_aa_on_surfaces():
     for token in ("success", "warning", "error"):
         light_foreground, dark_foreground = COLORS[token]
-        assert _contrast_ratio(light_foreground, COLORS["surface"][0]) >= 4.5, token
-        assert _contrast_ratio(dark_foreground, COLORS["surface"][1]) >= 4.5, token
+        for background_token in ("app", "surface", "surface_alt"):
+            assert _contrast_ratio(
+                light_foreground, COLORS[background_token][0]
+            ) >= 4.5, (token, background_token, "light")
+            assert _contrast_ratio(
+                dark_foreground, COLORS[background_token][1]
+            ) >= 4.5, (token, background_token, "dark")
 
 
 def test_button_label_contrast_meets_wcag_aa_on_accent():
