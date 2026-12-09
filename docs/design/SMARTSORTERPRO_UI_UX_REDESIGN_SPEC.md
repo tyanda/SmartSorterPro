@@ -1,6 +1,6 @@
 # SmartSorterPro — UI/UX Redesign Specification
 
-**Document status:** Owner-approved NEXUS implementation baseline; UI integration committed, manual visual QA pending  
+**Document status:** Owner-approved UI implementation baseline; UI integration committed, manual visual QA pending  
 **Product target:** SmartSorterPro v4 → planned 4.3.0 UI direction  
 **Platform:** Windows 10/11 desktop  
 **UI stack:** Existing Python + CustomTkinter  
@@ -46,7 +46,7 @@ Navigation names are approved and implemented. Each screen is mapped to actual c
 
 ## 3.1 Verified current-state boundaries
 
-The Phase 0 baseline was a single CustomTkinter window with a folder selector, four summary metrics, Analyze/Sort/Cancel/Undo/Monitoring actions, progress, operation log and System/Dark/Light selector. The unified NEXUS implementation now replaces that single-screen layout with an Application Shell and seven separate views.
+The Phase 0 baseline was a single CustomTkinter window with a folder selector, four summary metrics, Analyze/Sort/Cancel/Undo/Monitoring actions, progress, operation log and System/Dark/Light selector. The unified UI implementation now replaces that single-screen layout with an Application Shell and seven separate views.
 
 Important limits for screen design:
 - The current `sort_directory(...)` API returns four counters, not a structured preview-row collection. A full Analysis table requires a separately designed read-only preview model/service. Do not change the core sort/Undo contract as an incidental UI task.
