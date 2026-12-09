@@ -43,6 +43,22 @@ Use seven top-level destinations, within the skill's 5–7 item limit:
 
 Navigation names are proposed. Before implementation, map each item to actual current service capabilities and configuration. A screen must not invent a new backend capability simply to fill its layout.
 
+
+## 3.1 Verified current-state boundaries
+
+The live baseline is a single CustomTkinter window. The current GUI has a folder selector, four summary metrics, Analyze/Sort/Cancel/Undo/Monitoring actions, a progress bar, an operation log and a System/Dark/Light appearance selector. The planned seven-view navigation is new work, not an existing capability.
+
+Important limits for screen design:
+- The current `sort_directory(...)` API returns four counters, not a structured preview-row collection. A full Analysis table requires a separately designed read-only preview model/service. Do not change the core sort/Undo contract as an incidental UI task.
+- The current dry-run displays a summary dialog and logger details; it is not a searchable preview table.
+- The current folder contains at most one active `sort_log.json` recovery journal. There is no multi-run history archive. The first History view must therefore focus on the selected folder's recovery journal and Undo status. A historical archive is a separate future feature.
+- The current Settings UI exposes the appearance selector only. A full config editor is proposed functionality and must be mapped to existing configuration fields before implementation.
+- The current monitor implementation has Polling and optional Watchdog modes. They have independent lifecycle mechanics and must not be represented as a single vague "AI monitoring" feature.
+- Project Protection currently checks the selected folder, its parents and immediate child directories; it is not recursive.
+- The current window starts at 760×600 px with a 700×500 px minimum. New responsive targets are acceptance requirements, not current verified behavior.
+
+The source-level findings and PR reconciliation are recorded in [Phase 0 audit](./SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md).
+
 ## 4. Screen specification
 
 ### 4.1 Dashboard

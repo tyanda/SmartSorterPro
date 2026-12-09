@@ -1,26 +1,29 @@
 # SmartSorterPro UI/UX Design
 
-This directory is the source of truth for the planned full UI/UX redesign. It describes the target experience, tokens, component behavior and implementation gates. It does not claim that the planned interface has already been implemented.
+This directory is the source of truth for the planned full UI/UX redesign. It describes the target experience, tokens, component behavior, audit evidence and implementation gates. It does not claim that the planned interface has already been implemented.
 
 ## Read in this order
 
-1. [Redesign specification](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md)
-2. [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md)
-3. [Component specification](./SMARTSORTERPRO_UI_UX_COMPONENT_SPEC.md)
-4. [Implementation plan](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md)
-5. [Imported UI/UX skill](../../.agents/skills/ui-ux-design/SKILL.md)
-6. [SmartSorterPro skill adapter](../../.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
-7. [Skill source and usage](../../.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md)
+1. [Phase 0 baseline audit](./SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md)
+2. [Redesign specification](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md)
+3. [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md)
+4. [Component specification](./SMARTSORTERPRO_UI_UX_COMPONENT_SPEC.md)
+5. [Implementation plan](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md)
+6. [Imported UI/UX skill](../../.agents/skills/ui-ux-design/SKILL.md)
+7. [SmartSorterPro skill adapter](../../.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
+8. [Skill source and usage](../../.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md)
 
 ## Verified baseline
 
-At repository main HEAD `807f566946bf15e5fa13e689bc8fb149a5cd1941`:
+At repository main HEAD `aa557e210fc110a5529be344c09c918a24bc8897`:
 - Active application: `SmartSorterPro_v4/`.
 - UI toolkit: CustomTkinter.
 - Current GUI is concentrated in `SmartSorterPro_v4/gui/app.py`; the planned shell, views and component packages are not yet present.
+- The current analysis API returns summary counters, not a structured per-file preview model.
+- The selected folder has a single current recovery journal (`sort_log.json`), not a multi-run history archive.
 - Core sorting, Undo, path-safety and monitoring modules already contain data-safety behavior that the redesign must preserve.
-- This documentation package does not change application code or runtime dependencies.
+- The Phase 0 audit is source-level only; no Python or Windows GUI tests were run as part of it.
 
 ## Decision status
 
-The tokens are a proposed baseline for owner review. Implementation must not begin until the design direction is approved. The universal skill is imported as supplied; project-specific constraints live in its adapter.
+The tokens and Dashboard composition are proposed for owner review. Implementation must not begin until the design direction is approved. The universal skill is imported as supplied; project-specific constraints live in its adapter.

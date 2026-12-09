@@ -87,6 +87,11 @@ Rules:
 - Batch updates and avoid full re-render for each progress event.
 - Test synthetic fixtures up to 20,000 rows.
 
+
+## 6.1 Preview-model prerequisite
+
+The current core dry-run returns summary counters and writes per-file details to logs; it does not return structured rows. The file table described here is a target component, not an existing model. Its implementation depends on a read-only preview service/model with parity tests against the dry-run path. Do not make filtering/search trigger a filesystem mutation or silently change the public sorter return contract.
+
 ## 7. Operation progress panel
 
 **Content:** operation name/state, authoritative progress, completed/total where available, concise current status and allowed action.
@@ -127,6 +132,8 @@ Rules:
 - Explain that protected/unsupported items remain in place.
 
 ## 11. History / Undo entry
+
+**Scope boundary:** the current product stores one `sort_log.json` in the selected folder. This component initially presents that recovery journal and its Undo state; it is not a global or multi-run history archive.
 
 - Show journal/operation state and entry state.
 - Distinguish ready, restored, pending, conflict, invalid and failed.

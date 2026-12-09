@@ -12,15 +12,33 @@
 - Small, reviewable stages; no mega-commit or mass rewrite of gui/app.py.
 - No runtime dependency without a documented need and owner approval.
 - Do not treat a mockup as shipped UI, a CI build as manual UI acceptance, or an unverified feature as implemented.
-- PR #7 and PR #8 must be re-audited against the live main before any reconciliation. Do not blindly merge or close either pull request.
+- PR #7 and PR #8 remain unreconciled; do not blindly merge or close either.
+
+## Phase 0 audit outcome — 2026-12-09
+
+**Read-only audit pass:** completed and recorded in [SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md](./SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md).
+
+- Baseline: `main` at `aa557e210fc110a5529be344c09c918a24bc8897`.
+- Current single-screen GUI, UI lifecycle, monitor mechanics and core API contracts inventoried.
+- PR #7 and PR #8 reviewed against current main; both remain open Draft, diverged and non-mergeable. Neither was modified.
+- No application source, runtime dependency or business logic changed.
+- No tests were run in this source-only audit.
+
+**Phase 0 exit gates still open before Phase 2 implementation:**
+1. Review the worker-thread `self.after(...)` completion callback boundary and define the main-thread event dispatcher.
+2. Resolve the Undo planned-vs-ambiguous journal-entry policy before changing recovery behavior.
+3. Define the non-mutating structured preview model needed by the Analysis table.
+4. Keep the first History view scoped to the current folder-local `sort_log.json`, not a promised multi-run archive.
+
+Phase 1 may continue with design exploration and Dashboard review; Phase 2 shell implementation remains blocked on the relevant lifecycle decision.
 
 ## Phase 0 — Baseline and reconciliation
 
 **Goal:** establish the real starting state before designing around assumptions.
 
 Tasks:
-- Reconfirm current main HEAD, working tree state and repository instructions immediately before work.
-- Re-read active GUI SmartSorterPro_v4/gui/app.py, UI lifecycle tests and relevant core/service boundaries.
+- Reconfirm current `main` HEAD, working tree state and repository instructions immediately before work.
+- Re-read active GUI `SmartSorterPro_v4/gui/app.py`, UI lifecycle tests and relevant core/service boundaries.
 - Inventory current controls, callbacks, operation states, logging/progress dispatch and monitor lifecycle.
 - Review current screenshots/manual evidence if provided; otherwise record the absence of a visual baseline.
 - Re-audit PR #7 and PR #8: live base/head, changed files, code overlap, CI, manual checks and mergeability.
@@ -51,6 +69,8 @@ Deliverables:
 - Approved design-system token sheet.
 - Dashboard wireframe/mockup.
 - Screen-level user-flow/state matrix.
+
+**Dashboard concept v1:** generated and shared for review on 2026-12-09. It depicts the no-folder-selected state, disabled Analyze action, empty metrics and current Protection/Monitoring defaults. It is a visual proposal, not a running application screenshot or an approved implementation.
 
 Exit gate:
 - Explicit owner approval of design direction and Dashboard composition.
