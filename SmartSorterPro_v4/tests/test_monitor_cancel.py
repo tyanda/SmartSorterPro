@@ -160,6 +160,66 @@ def test_watchdog_generation_uses_its_own_cancellation_event(monkeypatch, tmp_pa
     _stop(app)
     assert event.is_set()
 
+def test_watchdog_stop_is_async_and_shutdown_waits_for_it(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    stop_entered = threading.Event()
+    release_stop = threading.Event()
+    stop_finished = threading.Event()
+
+    class SlowWatchdogMonitor:
+        def __init__(self, callback):
+            self._sort_callback = callback
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+            self.is_available = True
+
+        def start(self, _path):
+            self.is_monitoring = True
+
+        def stop(self):
+            stop_entered.set()
+            assert release_stop.wait(2)
+            self.is_monitoring = False
+            stop_finished.set()
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    app._ui_pump_after_id = None
+    app.log_handler = None
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", SlowWatchdogMonitor)
+
+    SmartSorterApp.toggle_monitoring(app)
+    event = app.current_monitor_event
+    monitor = app.watchdog_monitor
+
+    # Stop returns to the caller while the deliberately blocked observer stop
+    # runs in a worker, rather than freezing the Tk/main thread.
+    SmartSorterApp.toggle_monitoring(app)
+    assert event.is_set()
+    assert app.watchdog_monitor is None
+    assert stop_entered.wait(1)
+
+    stop_lock = next(
+        lock for lock in app._retired_monitor_locks if lock is not monitor._lock
+    )
+    assert stop_lock.locked()
+
+    SmartSorterApp._on_close(app)
+    assert not app.destroyed
+    assert len(app.scheduled) == 1
+
+    release_stop.set()
+    assert stop_finished.wait(2)
+    assert stop_lock.acquire(timeout=2)
+    stop_lock.release()
+
+    _delay, retry = app.scheduled.pop(0)
+    retry()
+    assert app.destroyed
+
+
 def test_stopping_monitor_cancels_in_flight_auto_sort(monkeypatch, tmp_path):
     import gui.app as app_module
 
