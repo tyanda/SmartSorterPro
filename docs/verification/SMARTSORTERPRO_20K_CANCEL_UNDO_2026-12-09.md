@@ -99,6 +99,12 @@ The existing `%APPDATA%\\SmartSorterPro\\user_settings.json` was present before 
 - After:  `119CECA080E08956BC25831029048F32D40C4E52E480830299D6C083A43D7B32`.
 - Result: **PASS — settings file content unchanged**.
 
+The installed binary was also compared to the freshly built executable using SHA-256:
+
+- Build EXE: `B051754D9A10F0D8C5335BEF122CA0710867A5D1640E6C1939AAF4DB77A11E57`.
+- Installed EXE: `B051754D9A10F0D8C5335BEF122CA0710867A5D1640E6C1939AAF4DB77A11E57`.
+- Result: **PASS — installed executable is byte-identical to the build output**.
+
 The registry entry, version, install location, and installed executable existence are confirmed. Launching the installed executable and verifying its visible GUI version, as well as uninstall behavior, remain separate checks.
 
 ## Remaining release checks
