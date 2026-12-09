@@ -33,7 +33,7 @@ from gui.views.monitoring import MonitoringView
 from gui.views.settings import SettingsView
 from gui.theme.tokens import COLORS, WINDOW
 from monitoring.poll_monitor import PollMonitor
-from monitoring.watchdog_monitor import WatchdogMonitor
+from monitoring.watchdog_monitor import WatchdogMonitor, WATCHDOG_AVAILABLE
 from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
@@ -92,6 +92,9 @@ class SmartSorterApp(ctk.CTk):
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.cancel_event = threading.Event()
+        self.current_monitor_event: threading.Event | None = None
+        self._retired_monitor_locks: list = []
+        self._monitor_locks_guard = threading.Lock()
         self._progress_lock = threading.Lock()
         self._pending_progress = None
         self._ui_pump_after_id = None
@@ -107,9 +110,8 @@ class SmartSorterApp(ctk.CTk):
         self._monitor_mode = ""
         self._use_watchdog = False
 
-        self.poll_monitor = PollMonitor(self._auto_sort_callback)
-        self.poll_monitor.set_scheduler(self.after)
-        self.watchdog_monitor = WatchdogMonitor(self._auto_sort_callback)
+        self.poll_monitor = None
+        self.watchdog_monitor = None
 
         self.shell = ApplicationShell(self, self.navigate, get_app_version())
         self.shell.grid(row=0, column=0, sticky="nsew")
@@ -161,13 +163,20 @@ class SmartSorterApp(ctk.CTk):
 
     @property
     def is_monitoring(self) -> bool:
-        return self.poll_monitor.is_monitoring or self.watchdog_monitor.is_monitoring
+        poll_monitor = getattr(self, "poll_monitor", None)
+        watchdog_monitor = getattr(self, "watchdog_monitor", None)
+        return bool(
+            (poll_monitor and poll_monitor.is_monitoring)
+            or (watchdog_monitor and watchdog_monitor.is_monitoring)
+        )
 
     @property
     def monitor_mode_text(self) -> str:
-        if self.watchdog_monitor.is_monitoring:
+        watchdog_monitor = getattr(self, "watchdog_monitor", None)
+        poll_monitor = getattr(self, "poll_monitor", None)
+        if watchdog_monitor and watchdog_monitor.is_monitoring:
             return "Watchdog"
-        if self.poll_monitor.is_monitoring:
+        if poll_monitor and poll_monitor.is_monitoring:
             return "Polling"
         return "не выбран"
 
@@ -183,7 +192,7 @@ class SmartSorterApp(ctk.CTk):
             return "Выберите существующую обычную папку для запуска мониторинга."
         config = self.get_config().get("monitoring", {})
         configured = "Watchdog" if config.get("use_watchdog", False) else "Polling"
-        if configured == "Watchdog" and not self.watchdog_monitor.is_available:
+        if configured == "Watchdog" and not WATCHDOG_AVAILABLE:
             configured = "Polling (Watchdog недоступен)"
         return f"Готов к запуску · настроенный режим: {configured}"
 
@@ -496,18 +505,49 @@ class SmartSorterApp(ctk.CTk):
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
-    def toggle_monitoring(self):
-        """Stop is always available even if the watched path disappeared."""
-        if self.is_monitoring:
-            if self._use_watchdog:
-                self.watchdog_monitor.stop()
-            else:
-                self.poll_monitor.stop()
+    def _remember_monitor_lock(self, monitor) -> None:
+        """Retain a generation's lock while its callback may still be running."""
+        lock = monitor._lock
+        with self._monitor_locks_guard:
+            if all(existing is not lock for existing in self._retired_monitor_locks):
+                self._retired_monitor_locks.append(lock)
+
+    def _prune_retired_monitor_locks(self) -> None:
+        """Drop stopped generations only after their callbacks release the lock."""
+        with self._monitor_locks_guard:
+            self._retired_monitor_locks[:] = [
+                lock for lock in self._retired_monitor_locks if lock.locked()
+            ]
+
+    def _stop_monitoring(self) -> None:
+        """Cancel the active generation before stopping its monitor instance."""
+        event = self.current_monitor_event
+        if event is not None:
+            event.set()
+        self.current_monitor_event = None
+
+        monitor = self.watchdog_monitor if self._use_watchdog else self.poll_monitor
+        try:
+            if monitor is not None:
+                monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки автоматического мониторинга")
+        finally:
             self._monitor_path = ""
+            self._monitor_mode = ""
+            self._use_watchdog = False
+            self._prune_retired_monitor_locks()
+
+    def toggle_monitoring(self):
+        """Start or stop one isolated monitor generation."""
+        if self.is_monitoring:
+            self._stop_monitoring()
             logger.info("Автоматический мониторинг остановлен.")
             self.refresh_views()
             return
 
+        if getattr(self, "_closing", False):
+            return
         path = self._validate_operation_path()
         if path is None:
             return
@@ -515,30 +555,67 @@ class SmartSorterApp(ctk.CTk):
             messagebox.showwarning("Операция занята", "Дождитесь завершения текущей операции.")
             return
 
+        event = threading.Event()
+
+        def callback_with_event(callback_path: str, run_event=event):
+            self._auto_sort_callback(callback_path, run_event)
+
+        monitor = None
         try:
             config = self.get_config()
             monitoring = config.get("monitoring", {})
             use_watchdog = bool(monitoring.get("use_watchdog", False))
-            if use_watchdog and self.watchdog_monitor.is_available:
-                self.watchdog_monitor.start(path)
+
+            if use_watchdog and WATCHDOG_AVAILABLE:
+                monitor = WatchdogMonitor(callback_with_event)
+                self.watchdog_monitor = monitor
+                self.poll_monitor = None
                 self._use_watchdog = True
                 self._monitor_mode = "Watchdog"
             else:
-                interval = monitoring.get("poll_interval_ms", 5000)
-                self.poll_monitor.start(path, interval)
+                monitor = PollMonitor(callback_with_event)
+                monitor.set_scheduler(self.after)
+                self.poll_monitor = monitor
+                self.watchdog_monitor = None
                 self._use_watchdog = False
                 self._monitor_mode = "Polling"
+
+            self.current_monitor_event = event
             self._monitor_path = path
+            self._remember_monitor_lock(monitor)
+
+            if self._use_watchdog:
+                monitor.start(path)
+            else:
+                interval = monitoring.get("poll_interval_ms", 5000)
+                monitor.start(path, interval)
+
             logger.info("Мониторинг запущен: %s (%s)", path, self._monitor_mode)
         except Exception as exc:
+            event.set()
+            if monitor is not None:
+                try:
+                    monitor.stop()
+                except Exception:
+                    logger.exception("Ошибка очистки неудачного запуска мониторинга")
+            self.current_monitor_event = None
+            self.poll_monitor = None
+            self.watchdog_monitor = None
+            self._monitor_path = ""
+            self._monitor_mode = ""
+            self._use_watchdog = False
+            self._prune_retired_monitor_locks()
             logger.exception("Не удалось изменить состояние мониторинга")
             messagebox.showerror("Ошибка мониторинга", str(exc))
         self.refresh_views()
 
-    def _auto_sort_callback(self, path: str):
-        """Callback для мониторинга; core lock сериализует файловые операции."""
+    def _auto_sort_callback(self, path: str, cancel_event: threading.Event):
+        """Run auto-sort with the cancellation token captured by its monitor generation."""
+        if cancel_event is None:
+            logger.warning("Автоматическая сортировка пропущена: отсутствует cancellation Event")
+            return
         try:
-            sort_directory(path, silent=True, dry_run=False, cancel_flag=self.cancel_event)
+            sort_directory(path, silent=True, dry_run=False, cancel_flag=cancel_event)
         except Exception:
             logger.exception("Ошибка автоматической сортировки")
 
@@ -650,14 +727,7 @@ class SmartSorterApp(ctk.CTk):
                 pass
             self._ui_pump_after_id = None
         self.cancel_event.set()
-        try:
-            self.poll_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Polling при закрытии")
-        try:
-            self.watchdog_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Watchdog при закрытии")
+        self._stop_monitoring()
         handler = getattr(self, "log_handler", None)
         if handler:
             logger.removeHandler(handler)
@@ -665,16 +735,26 @@ class SmartSorterApp(ctk.CTk):
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
+        event = getattr(self, "current_monitor_event", None)
+        if event is not None:
+            event.set()
+
         dispatcher = getattr(self, "_ui_event_dispatcher", None)
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
-        if (
-            self.sorting_lock.locked()
-            or self.poll_monitor._lock.locked()
-            or self.watchdog_monitor._lock.locked()
-        ):
+
+        locks = list(getattr(self, "_retired_monitor_locks", ()))
+        for monitor_name in ("poll_monitor", "watchdog_monitor"):
+            monitor = getattr(self, monitor_name, None)
+            lock = getattr(monitor, "_lock", None)
+            if lock is not None and all(existing is not lock for existing in locks):
+                locks.append(lock)
+
+        if self.sorting_lock.locked() or any(lock.locked() for lock in locks):
             self.after(100, self._finish_close_when_idle)
             return
+
+        self._prune_retired_monitor_locks()
         if dispatcher is not None:
             dispatcher.close()
         self.destroy()
