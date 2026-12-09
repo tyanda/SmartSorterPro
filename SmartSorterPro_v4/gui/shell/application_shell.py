@@ -1,4 +1,4 @@
-"""NEXUS application shell: navigation, page header and view host."""
+"""SmartSorterPro application shell: navigation, page header and view host."""
 
 import customtkinter as ctk
 
