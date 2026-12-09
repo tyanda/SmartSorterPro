@@ -10,10 +10,6 @@ from gui.views.base import BaseView
 class SortingView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Сортировка файлов",
-            "Запускайте реальное перемещение только после проверки выбранной папки.",
-        )
         self.operation_card = SurfaceCard(self)
         self.operation_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         self.operation_card.grid_columnconfigure(0, weight=1)
