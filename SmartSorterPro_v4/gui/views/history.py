@@ -12,10 +12,6 @@ from gui.views.base import BaseView
 class HistoryView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
-        self.add_heading(
-            "Журнал восстановления",
-            "Текущий sort_log.json выбранной папки и доступность безопасного Undo.",
-        )
         card = SurfaceCard(self)
         card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
