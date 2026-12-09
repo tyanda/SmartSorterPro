@@ -3,6 +3,7 @@
 import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
 
@@ -42,13 +43,16 @@ class SettingsView(BaseView):
             text_color=COLORS["text"], font=make_font("body"),
         )
         self.config_summary.pack(fill="x", padx=18, pady=(0, 16))
-        ctk.CTkLabel(
+        bind_responsive_wraplength(self.config_summary, config)
+        self.scope_note = ctk.CTkLabel(
             self, text="Редактирование категорий и правил классификации не добавлено: "
                        "текущая версия config_loader предоставляет загрузку и валидацию, "
                        "а прежний GUI не содержал редактора этих параметров.",
             wraplength=760, justify="left", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("body"),
-        ).grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 20))
+        )
+        self.scope_note.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 20))
+        bind_responsive_wraplength(self.scope_note, self, horizontal_padding=48)
 
     def refresh(self):
         config = self.app.get_config()
