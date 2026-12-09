@@ -8,7 +8,7 @@ COLORS = {
     "border": ("#D4D8DC", "#383A3E"),
     "text": ("#17191B", "#EDEDED"),
     "text_secondary": ("#5E6368", "#A4A6A9"),
-    "text_muted": ("#7E858B", "#777B80"),
+    "text_muted": ("#686F75", "#85898E"),
     "accent": ("#536A79", "#718C9D"),
     "accent_hover": ("#465D6C", "#8099A9"),
     "on_accent": ("#FFFFFF", "#17181A"),
