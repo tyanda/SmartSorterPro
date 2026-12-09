@@ -3,6 +3,7 @@
 import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
 
@@ -22,13 +23,14 @@ class ProtectionView(BaseView):
             text_color=COLORS["text"], font=make_font("body"),
         )
         self.detail.pack(fill="x", padx=18, pady=(0, 18))
+        bind_responsive_wraplength(self.detail, card)
         scope = SurfaceCard(self)
         scope.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             scope, text="ОБЛАСТЬ ПРОВЕРКИ", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
         ).pack(anchor="w", padx=18, pady=(16, 6))
-        ctk.CTkLabel(
+        scope_detail = ctk.CTkLabel(
             scope,
             text=(
                 "Сервис проверяет выбранную папку и её родительские каталоги, а также "
@@ -38,7 +40,9 @@ class ProtectionView(BaseView):
             ),
             anchor="w", justify="left", wraplength=760,
             text_color=COLORS["text"], font=make_font("body"),
-        ).pack(fill="x", padx=18, pady=(0, 16))
+        )
+        scope_detail.pack(fill="x", padx=18, pady=(0, 16))
+        bind_responsive_wraplength(scope_detail, scope)
         ctk.CTkLabel(
             self, text="Защита не заменяет резервную копию.",
             text_color=COLORS["warning"], font=make_font("body"),
