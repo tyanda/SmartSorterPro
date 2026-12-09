@@ -3,7 +3,7 @@ import re
 from gui.theme.colors import COLORS
 from gui.theme.metrics import CONTENT_PADDING, NAV_WIDTH, RADIUS, SPACE, WINDOW
 from gui.theme.typography import FONT_SIZES
-from gui.components.responsive_grid import metric_columns_for_width
+from gui.components.responsive_grid import metric_columns_for_width, wraplength_for_width
 
 
 def test_color_tokens_are_valid_light_dark_pairs():
@@ -39,3 +39,11 @@ def test_metric_grid_switches_to_two_columns_at_compact_widths():
     assert metric_columns_for_width(759) == 2
     assert metric_columns_for_width(760) == 4
     assert metric_columns_for_width(1180) == 4
+
+ 
+
+def test_wraplength_tracks_available_width_and_respects_bounds():
+    assert wraplength_for_width(900) == 760
+    assert wraplength_for_width(500) == 464
+    assert wraplength_for_width(180) == 220
+    assert wraplength_for_width(5000) == 760
