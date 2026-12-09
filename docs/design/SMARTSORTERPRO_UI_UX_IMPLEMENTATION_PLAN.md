@@ -24,13 +24,13 @@
 - No application source, runtime dependency or business logic changed.
 - No tests were run in this source-only audit.
 
-**Phase 0 exit gates still open before Phase 2 implementation:**
-1. Review the worker-thread `self.after(...)` completion callback boundary and define the main-thread event dispatcher.
-2. Resolve the Undo planned-vs-ambiguous journal-entry policy before changing recovery behavior.
-3. Define the non-mutating structured preview model needed by the Analysis table.
-4. Keep the first History view scoped to the current folder-local `sort_log.json`, not a promised multi-run archive.
+**Phase 0 / Phase 2 foundation status:**
+1. Worker completion delivery has been moved to a main-thread event dispatcher. See [Phase 2 event dispatcher verification](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md). Windows CI passed 147 tests and the complete package/install smoke workflow.
+2. The Undo planned-vs-ambiguous journal-entry policy remains unresolved and must not be changed as part of UI work.
+3. The non-mutating structured preview model required by the Analysis table remains a separate design/service task.
+4. The first History view remains scoped to the current folder-local `sort_log.json`, not a multi-run archive.
 
-Phase 1 may continue with design exploration and Dashboard review; Phase 2 shell implementation remains blocked on the relevant lifecycle decision.
+Phase 0 source audit is complete. Phase 2 has completed its first technical foundation (worker-to-main-thread event delivery); the application shell/navigation and Dashboard implementation remain the next UI work.
 
 ## Phase 0 — Baseline and reconciliation
 
@@ -79,6 +79,10 @@ Exit gate:
 ## Phase 2 — UI architecture and application shell
 
 **Goal:** separate the shell from business operations without changing behavior.
+
+**Completed foundation substage:** worker result delivery now uses `gui/services/ui_event_dispatcher.py`; worker methods do not call Tkinter `after()` for sorting/Undo completions. Shutdown drains completion events before destroying the root. The implementation and Windows CI evidence are recorded in [the event dispatcher verification](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md).
+
+**Remaining Phase 2 work:** add the visual application shell/navigation, define operation/monitor state presentation, then move Dashboard content behind the shell without changing core service contracts.
 
 Potential target structure (subject to code audit):
 ```text

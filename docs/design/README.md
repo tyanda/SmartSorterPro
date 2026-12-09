@@ -5,14 +5,15 @@ This directory is the source of truth for the planned full UI/UX redesign. It de
 ## Read in this order
 
 1. [Phase 0 baseline audit](./SMARTSORTERPRO_UI_UX_PHASE0_AUDIT_2026-12-09.md)
-2. [Dashboard concept v1 review](./SMARTSORTERPRO_UI_UX_DASHBOARD_CONCEPT_V1.md)
-3. [Redesign specification](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md)
-4. [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md)
-5. [Component specification](./SMARTSORTERPRO_UI_UX_COMPONENT_SPEC.md)
-6. [Implementation plan](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md)
-7. [Imported UI/UX skill](../../.agents/skills/ui-ux-design/SKILL.md)
-8. [SmartSorterPro skill adapter](../../.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
-9. [Skill source and usage](../../.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md)
+2. [UI event dispatcher foundation](./SMARTSORTERPRO_UI_UX_PHASE2_EVENT_DISPATCHER_2026-12-09.md)
+3. [Dashboard concept v1 review](./SMARTSORTERPRO_UI_UX_DASHBOARD_CONCEPT_V1.md)
+4. [Redesign specification](./SMARTSORTERPRO_UI_UX_REDESIGN_SPEC.md)
+5. [Design system](./SMARTSORTERPRO_UI_UX_DESIGN_SYSTEM.md)
+6. [Component specification](./SMARTSORTERPRO_UI_UX_COMPONENT_SPEC.md)
+7. [Implementation plan](./SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md)
+8. [Imported UI/UX skill](../../.agents/skills/ui-ux-design/SKILL.md)
+9. [SmartSorterPro skill adapter](../../.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
+10. [Skill source and usage](../../.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md)
 
 ## Verified baseline
 

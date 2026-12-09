@@ -31,7 +31,7 @@ The owner explicitly designated `main` as the working branch for SmartSorterPro.
 The supported application entry point is `SmartSorterPro_v4/main.py`.
 - `core/`: sorting, path safety, configuration, hashing, Undo.
 - `ai/`: deterministic heuristic classifier (not trained ML/LLM).
-- `gui/`: CustomTkinter interface.
+- `gui/`: CustomTkinter interface; `gui/services/ui_event_dispatcher.py` queues worker results for main-thread dispatch.
 - `monitoring/`: polling and watchdog monitors.
 - `utils/`: file/dependency utilities.
 - `tests/`: v4 regression and safety tests.

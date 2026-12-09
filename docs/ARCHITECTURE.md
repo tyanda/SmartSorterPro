@@ -19,7 +19,10 @@ SmartSorterPro_v4/
 │   ├── path_utils.py
 │   ├── sorter.py
 │   └── undo.py
-├── gui/app.py
+├── gui/
+│   ├── app.py
+│   └── services/
+│       └── ui_event_dispatcher.py
 ├── monitoring/
 │   ├── poll_monitor.py
 │   └── watchdog_monitor.py
