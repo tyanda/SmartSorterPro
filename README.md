@@ -70,6 +70,8 @@ GitHub Actions запускает компиляцию модулей и пол�
 - [Стресс-приёмка 20K Cancel → Undo](docs/verification/SMARTSORTERPRO_20K_CANCEL_UNDO_2026-12-09.md)
 - [Сборка и выпуск](docs/BUILD_RELEASE.md)
 - [Дорожная карта](docs/ROADMAP.md)
+- [Полная документация UI/UX-редизайна](docs/design/README.md)
+- [UI/UX Skill](.agents/skills/ui-ux-design/SKILL.md) · [адаптер SmartSorterPro](.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
 
 ## Лицензия
 

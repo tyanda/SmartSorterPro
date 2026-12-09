@@ -21,3 +21,11 @@ Follow repository `AGENTS.md` and `docs/AI/PROJECT_CONTEXT.md` before making cha
 - Be accurate: classifier is deterministic/heuristic, not trained ML/LLM.
 - Inspect Git status and diff before operations; no destructive Git commands or history rewriting without explicit approval.
 - Do not claim tests/builds passed unless they were actually run.
+
+## UI/UX Design
+For UI/UX design, review, redesign, design-system and screen-layout tasks, read:
+- `.agents/skills/ui-ux-design/SKILL.md`
+- `.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md`
+- `docs/design/README.md` and the relevant documents linked there.
+
+Design system first; do not implement screens before the design direction is approved. The project adapter's Windows/CustomTkinter constraints and the repository's data-safety rules override generic visual suggestions. Never infer that a proposed screen or module already exists.

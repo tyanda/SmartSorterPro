@@ -16,6 +16,12 @@ These project instructions adapt TYANDA AI Standards to this repository. Central
 - The central preference for feature branches is superseded here by this explicit project-level owner decision. All other Git Safety requirements remain in force.
 - Verify the live branch and HEAD before Git operations. Do not assume a local checkout is current.
 
+## UI/UX design skill
+- For UI/UX design, review, redesign, design-system or screen-layout tasks, read `.agents/skills/ui-ux-design/SKILL.md` and `.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md`.
+- Read `docs/design/README.md` and the specific design specification/system/component/implementation-plan documents relevant to the task.
+- The universal skill governs design method; the project adapter resolves it for Windows/CustomTkinter and protects SmartSorterPro behavior. TYANDA engineering/data-safety rules retain priority over visual preferences.
+- Do not begin screen implementation before the design direction and required mockup are approved. Treat documented designs as proposals until approval and implementation evidence exist.
+
 ## Active product scope
 - Active implementation: `SmartSorterPro_v4/`.
 - Root-level legacy monolith and v3 sources are historical/legacy; do not modify them unless explicitly requested.

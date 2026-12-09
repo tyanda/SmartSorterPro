@@ -53,6 +53,12 @@ Root legacy monolith and v3 are retained historical code, not the active impleme
 ## Verification
 Windows CI compiles v4, runs pytest, builds the EXE/installer, executes packaged smoke tests, and checks install/uninstall plus user-settings preservation. CI does not replace manual GUI, Drag & Drop, monitor lifecycle, and clean-machine acceptance on Windows.
 
+## UI/UX design source of truth
+- Imported reusable skill: `.agents/skills/ui-ux-design/SKILL.md`.
+- SmartSorterPro-specific UI rules: `.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md`.
+- UI/UX design index and authoritative redesign documents: `docs/design/README.md`.
+- The skill's upstream GitHub URL was not provided or verified; provenance is documented in `.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md`.
+
 ## Documentation sources of truth
 - `README.md`: product overview and setup.
 - `docs/ARCHITECTURE.md`: implementation architecture and safety boundaries.
