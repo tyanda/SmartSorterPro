@@ -166,6 +166,46 @@ def test_undo_does_not_count_unmoved_planned_entry_as_restored(tmp_path):
     assert not log.exists()
 
 
+def test_undo_batches_unmoved_planned_entries_into_one_compaction_write(
+    tmp_path, monkeypatch
+):
+    root = tmp_path
+    moves = []
+
+    for index in range(250):
+        name = f"not_moved_{index:04d}.txt"
+        (root / name).write_text(f"source {index}", encoding="utf-8")
+        moves.append([name, f"Docs/{name}"])
+
+    # One genuinely missing entry keeps the journal available after recovery
+    # and exercises the error-preservation path.
+    moves.append(["missing.txt", "Docs/missing.txt"])
+    log = root / "sort_log.json"
+    log.write_text(json.dumps({"moves": moves, "failed": []}), encoding="utf-8")
+
+    original_write = undo.write_sort_log
+    writes = []
+
+    def counted_write(*args, **kwargs):
+        writes.append(args[0])
+        return original_write(*args, **kwargs)
+
+    monkeypatch.setattr(undo, "write_sort_log", counted_write)
+
+    assert undo.undo_sorting(str(root)) == (0, 1)
+
+    # One write records the missing-file error and one persists the compacted
+    # journal, rather than rewriting it 250 times for untouched sources.
+    assert len(writes) == 2
+    saved = json.loads(log.read_text(encoding="utf-8"))
+    assert saved["moves"] == [["missing.txt", "Docs/missing.txt"]]
+    assert len(saved["failed"]) == 1
+
+    for index in range(250):
+        name = f"not_moved_{index:04d}.txt"
+        assert (root / name).read_text(encoding="utf-8") == f"source {index}"
+
+
 def test_undo_rechecks_symlink_after_initial_validation(tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir()

@@ -71,24 +71,59 @@ def test_window_close_waits_for_watchdog_callback_lock():
     assert app.destroyed
 
 
-def test_text_handler_ignores_tcl_error_when_window_is_closing():
-    class ClosedTextbox:
-        def after(self, *_args):
-            raise tk.TclError("application has been destroyed")
+def test_text_handler_buffers_records_with_a_bounded_backlog():
+    handler = TextHandler(max_records=3)
 
-    handler = TextHandler(ClosedTextbox())
-    record = logging.LogRecord("test", logging.INFO, __file__, 1, "closing", (), None)
+    for index in range(5):
+        record = logging.LogRecord(
+            "test", logging.INFO, __file__, index, f"message {index}", (), None
+        )
+        handler.emit(record)
 
-    handler.emit(record)
+    messages = handler.drain()
+
+    assert messages[0].startswith("[WARNING]")
+    assert "2" in messages[0]
+    assert messages[1:] == ["message 2", "message 3", "message 4"]
+    assert handler.drain() == []
 
 
-def test_text_handler_ignores_destroyed_textbox():
-    class DestroyedTextbox:
-        def winfo_exists(self):
-            raise tk.TclError("invalid command name")
+def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
+    class FakeProgressBar:
+        def __init__(self):
+            self.values = []
 
-    handler = TextHandler(DestroyedTextbox())
-    handler.append_log("late log entry")
+        def set(self, value):
+            self.values.append(value)
+
+    class FakeLogHandler:
+        def drain(self):
+            return []
+
+    class FakeApp:
+        def __init__(self):
+            self._progress_lock = threading.Lock()
+            self._pending_progress = None
+            self._ui_pump_after_id = None
+            self._closing = False
+            self.log_handler = FakeLogHandler()
+            self.progress_bar = FakeProgressBar()
+            self.scheduled = []
+
+        def after(self, delay, callback):
+            self.scheduled.append((delay, callback))
+            return len(self.scheduled)
+
+    app = FakeApp()
+    SmartSorterApp._queue_progress_update(app, 0.1)
+    SmartSorterApp._queue_progress_update(app, 0.5)
+    SmartSorterApp._queue_progress_update(app, 1.2)
+
+    SmartSorterApp._drain_ui_updates(app)
+
+    assert app.progress_bar.values == [1.0]
+    assert len(app.scheduled) == 1
+    assert app.scheduled[0][0] == 50
 
 
 def test_poll_monitor_does_not_start_callback_after_stop():

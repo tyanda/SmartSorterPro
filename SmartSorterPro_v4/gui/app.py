@@ -6,6 +6,7 @@
 """
 
 import logging
+from collections import deque
 import os
 import threading
 import time
@@ -30,35 +31,38 @@ ctk.set_default_color_theme("blue")
 
 
 class TextHandler(logging.Handler):
-    """Кастомный обработчик для перенаправления логов в CTkTextbox."""
+    """Потокобезопасный ограниченный буфер для пакетного вывода логов в GUI."""
 
-    def __init__(self, textbox):
+    def __init__(self, max_records: int = 1000):
         super().__init__()
-        self.textbox = textbox
+        self._messages = deque(maxlen=max(1, int(max_records)))
+        self._buffer_lock = threading.Lock()
+        self._dropped_records = 0
 
     def emit(self, record):
-        msg = self.format(record)
         try:
-            self.textbox.after(0, self.append_log, msg)
-        except tk.TclError:
-            # A worker may finish logging while the window is being destroyed.
-            return
+            message = self.format(record)
+            with self._buffer_lock:
+                if len(self._messages) == self._messages.maxlen:
+                    self._dropped_records += 1
+                self._messages.append(message)
+        except Exception:
+            self.handleError(record)
 
-    def append_log(self, msg):
-        try:
-            if not self.textbox.winfo_exists():
-                return
-            self.textbox.configure(state="normal")
-            self.textbox.insert("end", msg + "\n")
-            # Ограничение: не более 1000 строк
-            lines = int(self.textbox.index("end-1c").split(".")[0])
-            if lines > 1000:
-                self.textbox.delete("1.0", f"{lines - 1000}.0")
-            self.textbox.see("end")
-            self.textbox.configure(state="disabled")
-        except tk.TclError:
-            pass
+    def drain(self) -> list[str]:
+        """Возвращает накопленные записи; вызывается только UI-потоком."""
+        with self._buffer_lock:
+            messages = list(self._messages)
+            self._messages.clear()
+            dropped = self._dropped_records
+            self._dropped_records = 0
 
+        if dropped:
+            messages.insert(
+                0,
+                f"[WARNING] Отброшено старых записей журнала из-за перегрузки GUI: {dropped}",
+            )
+        return messages
 
 class SmartSorterApp(ctk.CTk):
     """Главное окно приложения."""
@@ -80,6 +84,9 @@ class SmartSorterApp(ctk.CTk):
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.cancel_event = threading.Event()
+        self._progress_lock = threading.Lock()
+        self._pending_progress = None
+        self._ui_pump_after_id = None
 
         # Мониторинг
         self.poll_monitor = PollMonitor(self._auto_sort_callback)
@@ -123,6 +130,7 @@ class SmartSorterApp(ctk.CTk):
             logger.info("Восстановлен последний путь: %s", last_dir)
 
         logger.info("Smart Pro Sorter v4 запущен")
+        self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
 
     def _build_header(self):
         """Строит заголовок и выбор темы."""
@@ -290,6 +298,12 @@ class SmartSorterApp(ctk.CTk):
         if self._closing:
             return
         self._closing = True
+        if self._ui_pump_after_id is not None:
+            try:
+                self.after_cancel(self._ui_pump_after_id)
+            except tk.TclError:
+                pass
+            self._ui_pump_after_id = None
         self.cancel_event.set()
         try:
             self.poll_monitor.stop()
@@ -347,9 +361,9 @@ class SmartSorterApp(ctk.CTk):
             logger.error("Ошибка Drag & Drop: %s", exc)
 
     def _setup_logging(self):
-        """Подключает INFO-логи приложения к GUI."""
+        """Подключает INFO-логи к ограниченному буферу, не вызывая Tk из worker."""
         logger.setLevel(logging.INFO)
-        self.log_handler = TextHandler(self.textbox_logs)
+        self.log_handler = TextHandler(max_records=1000)
         self.log_handler.setLevel(logging.INFO)
         self.log_handler.setFormatter(
             logging.Formatter(
@@ -357,6 +371,58 @@ class SmartSorterApp(ctk.CTk):
             )
         )
         logger.addHandler(self.log_handler)
+
+    def _append_log_batch(self, messages: list[str]):
+        """Добавляет пакет строк одним обновлением Tk-текстового поля."""
+        if not messages:
+            return
+        try:
+            if not self.textbox_logs.winfo_exists():
+                return
+            self.textbox_logs.configure(state="normal")
+            self.textbox_logs.insert("end", "\n".join(messages) + "\n")
+            lines = int(self.textbox_logs.index("end-1c").split(".")[0])
+            if lines > 1000:
+                self.textbox_logs.delete("1.0", f"{lines - 1000}.0")
+            self.textbox_logs.see("end")
+            self.textbox_logs.configure(state="disabled")
+        except tk.TclError:
+            return
+
+    def _queue_progress_update(self, value: float):
+        """Сохраняет последнее значение прогресса; частые обновления объединяются."""
+        try:
+            progress = max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        with self._progress_lock:
+            self._pending_progress = progress
+
+    def _drain_ui_updates(self):
+        """Пакетно обновляет GUI из главного потока не чаще 20 раз в секунду."""
+        self._ui_pump_after_id = None
+        if self._closing:
+            return
+
+        try:
+            messages = self.log_handler.drain()
+            if messages:
+                self._append_log_batch(messages)
+
+            with self._progress_lock:
+                progress = self._pending_progress
+                self._pending_progress = None
+
+            if progress is not None:
+                self.progress_bar.set(progress)
+        except tk.TclError:
+            return
+
+        if not self._closing:
+            try:
+                self._ui_pump_after_id = self.after(50, self._drain_ui_updates)
+            except tk.TclError:
+                self._ui_pump_after_id = None
 
     def change_theme(self, new_theme: str):
         """Изменяет тему оформления."""
@@ -491,8 +557,7 @@ class SmartSorterApp(ctk.CTk):
                 files_found = 0
 
             def update_progress(val):
-                if not self._closing:
-                    self.after(0, self.progress_bar.set, val)
+                self._queue_progress_update(val)
 
             moved, errors, skipped, duplicates = sort_directory(
                 path,

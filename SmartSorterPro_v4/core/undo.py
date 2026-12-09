@@ -136,6 +136,7 @@ def _undo_sorting_unlocked(directory_path: str) -> tuple[int, int]:
     failures = list(log_data["failed"])
     undone_count = 0
     errors_count = 0
+    journal_dirty = False
     logger.info("Начата отмена сортировки. Перемещений для отката: %d", len(validated))
 
     for src, dest, abs_src, abs_dest in reversed(validated):
@@ -147,10 +148,10 @@ def _undo_sorting_unlocked(directory_path: str) -> tuple[int, int]:
             if not os.path.lexists(abs_dest):
                 if os.path.lexists(abs_src):
                     moves.remove([src, dest])
-                    log_data["moves"], log_data["failed"] = moves, failures
-                    write_sort_log(log_path, log_data, allow_existing=True)
-                    # A planned operation with the source still present and no
-                    # destination was never published; discard it, not count it.
+                    journal_dirty = True
+                    # This entry was only planned; no file moved. Defer the
+                    # compacted journal write until the pass ends instead of
+                    # rewriting the full JSON document for every untouched file.
                     continue
                 raise FileNotFoundError(f"Файл назначения отсутствует: {abs_dest}")
             if os.path.lexists(abs_src):
@@ -185,6 +186,14 @@ def _undo_sorting_unlocked(directory_path: str) -> tuple[int, int]:
                 write_sort_log(log_path, log_data, allow_existing=True)
             except Exception:
                 logger.exception("Не удалось сохранить состояние журнала отката")
+
+    if journal_dirty:
+        log_data["moves"], log_data["failed"] = moves, failures
+        try:
+            write_sort_log(log_path, log_data, allow_existing=True)
+        except Exception:
+            logger.exception("Не удалось сохранить сокращённый журнал отката")
+            errors_count += 1
 
     if not errors_count and not moves:
         try:
