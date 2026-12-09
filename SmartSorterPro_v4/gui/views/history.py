@@ -5,6 +5,7 @@ import time
 import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
 
@@ -28,6 +29,7 @@ class HistoryView(BaseView):
             text_color=COLORS["text_secondary"], font=make_font("body"),
         )
         self.details.pack(fill="x", padx=18, pady=(0, 16))
+        bind_responsive_wraplength(self.details, card)
         self.undo_button = ctk.CTkButton(
             card, text="Выполнить Undo", height=40,
             command=self.app.start_undo_thread,
@@ -35,12 +37,14 @@ class HistoryView(BaseView):
             text_color=COLORS["on_accent"], font=make_font("body", "bold"),
         )
         self.undo_button.pack(anchor="w", padx=18, pady=(0, 16))
-        ctk.CTkLabel(
+        self.scope_note = ctk.CTkLabel(
             self, text="Это не архив всех прошлых сортировок. В текущей версии отображается "
                        "только журнал восстановления в выбранной папке.",
             wraplength=760, justify="left", anchor="w",
             text_color=COLORS["warning"], font=make_font("body"),
-        ).grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 20))
+        )
+        self.scope_note.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 20))
+        bind_responsive_wraplength(self.scope_note, self, horizontal_padding=48)
 
     def refresh(self):
         path = self.app.selected_path
