@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.theme.tokens import COLORS, make_font
 
 
@@ -15,10 +16,11 @@ class AppHeader(ctk.CTkFrame):
         )
         self.title.grid(row=0, column=0, sticky="ew")
         self.subtitle = ctk.CTkLabel(
-            self, text="", anchor="w", text_color=COLORS["text_secondary"],
-            font=make_font("body"),
+            self, text="", anchor="w", justify="left", wraplength=520,
+            text_color=COLORS["text_secondary"], font=make_font("body"),
         )
         self.subtitle.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        bind_responsive_wraplength(self.subtitle, self, horizontal_padding=130)
         self.status = ctk.CTkLabel(
             self, text="ГОТОВО", height=28, corner_radius=8,
             fg_color=COLORS["surface_alt"], text_color=COLORS["text_secondary"],
