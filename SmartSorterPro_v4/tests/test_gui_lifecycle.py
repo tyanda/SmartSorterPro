@@ -114,6 +114,9 @@ def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
             self.scheduled.append((delay, callback))
             return len(self.scheduled)
 
+        def _dispatch_ui_events(self):
+            self.dispatched_ui_events = True
+
         def _drain_ui_updates(self):
             return SmartSorterApp._drain_ui_updates(self)
 
@@ -125,6 +128,7 @@ def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
     SmartSorterApp._drain_ui_updates(app)
 
     assert app.progress_bar.values == [1.0]
+    assert app.dispatched_ui_events
     assert len(app.scheduled) == 1
     assert app.scheduled[0][0] == 50
 
