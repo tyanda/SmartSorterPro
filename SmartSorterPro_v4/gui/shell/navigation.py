@@ -31,7 +31,7 @@ class Navigation(ctk.CTkFrame):
             text_color=COLORS["text"], font=make_font("body_large", "bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
-            brand_text, text="NEXUS WORKSPACE", anchor="w",
+            brand_text, text="SMARTSORTERPRO", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
         ).pack(anchor="w", pady=(2, 0))
 
