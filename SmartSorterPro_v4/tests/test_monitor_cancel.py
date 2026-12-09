@@ -54,6 +54,12 @@ class MonitorHarness:
     def _stop_monitoring(self):
         return SmartSorterApp._stop_monitoring(self)
 
+    def after_cancel(self, _job):
+        pass
+
+    def _finish_close_when_idle(self):
+        return SmartSorterApp._finish_close_when_idle(self)
+
     def destroy(self):
         self.destroyed = True
 
@@ -108,6 +114,48 @@ def test_cancelled_manual_operation_does_not_cancel_auto_sort(monkeypatch, tmp_p
 
     _stop(app)
 
+
+
+def test_watchdog_generation_uses_its_own_cancellation_event(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    class FakeWatchdogMonitor:
+        def __init__(self, callback):
+            self._sort_callback = callback
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+            self.is_available = True
+
+        def start(self, _path):
+            self.is_monitoring = True
+
+        def stop(self):
+            self.is_monitoring = False
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", FakeWatchdogMonitor)
+
+    received = []
+    monkeypatch.setattr(
+        app_module,
+        "sort_directory",
+        lambda *args, **kwargs: received.append(kwargs["cancel_flag"]),
+    )
+
+    SmartSorterApp.toggle_monitoring(app)
+    event = app.current_monitor_event
+    assert app.watchdog_monitor.is_monitoring
+    assert app.poll_monitor is None
+
+    app.watchdog_monitor._sort_callback(app.path)
+
+    assert received == [event]
+    assert not event.is_set()
+
+    _stop(app)
+    assert event.is_set()
 
 def test_stopping_monitor_cancels_in_flight_auto_sort(monkeypatch, tmp_path):
     import gui.app as app_module
@@ -171,6 +219,8 @@ def test_shutdown_waits_for_locks_from_retired_monitor_generations(
     monkeypatch, tmp_path
 ):
     app = MonitorHarness(tmp_path)
+    app._ui_pump_after_id = None
+    app.log_handler = None
     monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
 
     first_monitor = _start(app)
@@ -182,8 +232,10 @@ def test_shutdown_waits_for_locks_from_retired_monitor_generations(
     lock_2 = second_monitor._lock
     _stop(app)
 
-    SmartSorterApp._finish_close_when_idle(app)
+    SmartSorterApp._on_close(app)
 
+    assert app._closing
+    assert app.cancel_event.is_set()
     assert not app.destroyed
     assert len(app.scheduled) == 1
     assert lock_1 in app._retired_monitor_locks
