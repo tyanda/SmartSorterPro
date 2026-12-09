@@ -31,8 +31,8 @@
 - [x] Обрабатывать Watchdog move events и направлять повторную сортировку в исходную наблюдаемую папку.
 - [x] Утвердить NEXUS / Dark Graphite design tokens и Dashboard concept.
 - [x] Интегрировать единый Application Shell и семь экранов NEXUS.
-- [ ] Проверить визуальную компоновку, клавиатурную навигацию и DPI 100/125/150/200% на реальной Windows-системе.
-- [ ] Проверить Drag & Drop, Polling и Watchdog на реальной Windows-системе при включении/выключении мониторинга и закрытии окна.
+- [ ] Выполнить NEXUS GUI acceptance по [SMARTSORTERPRO_NEXUS_WINDOWS_GUI_ACCEPTANCE_4_3.md](verification/SMARTSORTERPRO_NEXUS_WINDOWS_GUI_ACCEPTANCE_4_3.md): все семь экранов, shell, темы, клавиатура/фокус, resize и DPI 100/125/150/200% на реальной Windows-системе.
+- [ ] Проверить Drag & Drop, Polling и Watchdog на реальной Windows-системе при включении/выключении мониторинга и закрытии окна по разделу 6 NEXUS GUI acceptance checklist.
 
 ## P2 — классификатор и защита проектов
 
