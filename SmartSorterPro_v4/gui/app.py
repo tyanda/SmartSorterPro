@@ -357,7 +357,10 @@ class SmartSorterApp(ctk.CTk):
         self._start_worker(self._run_sorting, (path, True))
 
     def cancel_sorting(self):
-        if not self.sorting_in_progress:
+        if (
+            not self.sorting_in_progress
+            or self.operation_state not in {"Sorting", "Scanning"}
+        ):
             return
         self.cancel_event.set()
         self.operation_state = "Cancelling"
