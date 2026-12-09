@@ -1,4 +1,4 @@
-"""SmartSorterPro v4 NEXUS application controller and main window.
+"""SmartSorterPro v4 application controller and main window.
 
 The shell and screens live in gui.shell and gui.views. This module keeps
 file-operation orchestration and the existing core-service contracts.
