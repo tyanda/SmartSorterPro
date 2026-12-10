@@ -34,11 +34,11 @@ def test_visible_range_is_limited_to_viewport_and_buffer_for_twenty_thousand_row
 
 
 def test_pool_size_depends_on_viewport_not_total_row_count():
-    small = pool_size_for_viewport(360, row_height=36, buffer=2)
-    large = pool_size_for_viewport(20_000, row_height=36, buffer=2)
+    small = pool_size_for_viewport(360, row_height=36, buffer=2, total_rows=5)
+    large = pool_size_for_viewport(360, row_height=36, buffer=2, total_rows=20_000)
 
-    assert small == 14
-    assert large == small
+    assert small == 5
+    assert large == 14
 
 
 @pytest.mark.parametrize(
