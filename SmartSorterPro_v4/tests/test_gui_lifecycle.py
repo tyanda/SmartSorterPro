@@ -89,25 +89,27 @@ def test_text_handler_buffers_records_with_a_bounded_backlog():
 
 
 def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
-    class FakeProgressBar:
-        def __init__(self):
-            self.values = []
-
-        def set(self, value):
-            self.values.append(value)
+    from gui.services.ui_event_dispatcher import UIEventDispatcher
 
     class FakeLogHandler:
         def drain(self):
             return []
 
+    class FakeShell:
+        def __init__(self):
+            self.progress = []
+
+        def set_operation_progress(self, snapshot):
+            self.progress.append(snapshot.progress)
+
     class FakeApp:
         def __init__(self):
-            self._progress_lock = threading.Lock()
-            self._pending_progress = None
             self._ui_pump_after_id = None
             self._closing = False
+            self._active_operation_id = "op-1"
+            self._ui_event_dispatcher = UIEventDispatcher()
             self.log_handler = FakeLogHandler()
-            self.progress_bar = FakeProgressBar()
+            self.shell = FakeShell()
             self.scheduled = []
 
         def after(self, delay, callback):
@@ -115,23 +117,61 @@ def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
             return len(self.scheduled)
 
         def _dispatch_ui_events(self):
-            self.dispatched_ui_events = True
+            return SmartSorterApp._dispatch_ui_events(self)
 
         def _drain_ui_updates(self):
             return SmartSorterApp._drain_ui_updates(self)
 
     app = FakeApp()
-    SmartSorterApp._queue_progress_update(app, 0.1)
-    SmartSorterApp._queue_progress_update(app, 0.5)
-    SmartSorterApp._queue_progress_update(app, 1.2)
+    SmartSorterApp._queue_progress_update(
+        app, "op-1", 0.1, "Анализ", state="Scanning", cancellable=True
+    )
+    SmartSorterApp._queue_progress_update(
+        app, "op-1", 0.5, "Анализ", state="Scanning", cancellable=True
+    )
+    SmartSorterApp._queue_progress_update(
+        app, "op-1", 1.2, "Анализ завершён", state="Scanning", cancellable=False
+    )
 
     SmartSorterApp._drain_ui_updates(app)
 
-    assert app.progress_bar.values == [1.0]
-    assert app.dispatched_ui_events
+    assert app.shell.progress == [1.0]
     assert len(app.scheduled) == 1
     assert app.scheduled[0][0] == 50
 
+
+def test_gui_ignores_progress_events_from_a_stale_operation():
+    from gui.services.ui_event_dispatcher import (
+        UIEvent,
+        UIEventDispatcher,
+        OperationProgress,
+        UI_EVENT_OPERATION_PROGRESS,
+    )
+
+    class FakeShell:
+        def __init__(self):
+            self.progress = []
+
+        def set_operation_progress(self, snapshot):
+            self.progress.append(snapshot.progress)
+
+    class FakeApp:
+        _closing = False
+        _active_operation_id = "current"
+        shell = FakeShell()
+        _ui_event_dispatcher = UIEventDispatcher()
+
+    app = FakeApp()
+    app._ui_event_dispatcher.publish(
+        UIEvent(
+            UI_EVENT_OPERATION_PROGRESS,
+            (OperationProgress("stale", "Scanning", 0.9, None, None, "Old", True),),
+        )
+    )
+
+    SmartSorterApp._dispatch_ui_events(app)
+
+    assert app.shell.progress == []
 
 def test_poll_monitor_does_not_start_callback_after_stop():
     calls = []
