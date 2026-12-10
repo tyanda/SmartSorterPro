@@ -558,9 +558,17 @@ class SmartSorterApp(ctk.CTk):
                     worker.start()
                     defer_lock_pruning = True
                 except Exception:
-                    stop_lock.release()
+                    # Thread creation can fail under resource pressure. Never
+                    # call stop() with its default join on Tk's main thread.
+                    # Request observer shutdown without waiting; watchdog's
+                    # observer is daemonized and will exit asynchronously.
                     logger.exception("Не удалось запустить фоновую остановку Watchdog")
-                    monitor.stop()
+                    try:
+                        monitor.stop(wait=False)
+                    except Exception:
+                        logger.exception("Не удалось запросить остановку Watchdog")
+                    finally:
+                        stop_lock.release()
             elif monitor is not None:
                 monitor.stop()
         except Exception:
@@ -762,10 +770,9 @@ class SmartSorterApp(ctk.CTk):
             self._ui_pump_after_id = None
         self.cancel_event.set()
         self._stop_monitoring()
-        handler = getattr(self, "log_handler", None)
-        if handler:
-            logger.removeHandler(handler)
-            handler.close()
+        # Keep the GUI log handler attached until every monitor generation
+        # and the asynchronous Watchdog stop worker have finished. Otherwise
+        # their final warnings/exceptions are silently lost during shutdown.
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
@@ -797,6 +804,20 @@ class SmartSorterApp(ctk.CTk):
         prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
         if callable(prune_locks):
             prune_locks()
+
+        # All tracked monitor callbacks and stop workers are now idle. Flush
+        # their final records before detaching/closing the in-memory handler.
+        handler = getattr(self, "log_handler", None)
+        if handler is not None:
+            try:
+                for message in handler.drain():
+                    self._append_log_batch([message])
+            except (tk.TclError, AttributeError):
+                pass
+            logger.removeHandler(handler)
+            handler.close()
+            self.log_handler = None
+
         if dispatcher is not None:
             dispatcher.close()
         self.destroy()
