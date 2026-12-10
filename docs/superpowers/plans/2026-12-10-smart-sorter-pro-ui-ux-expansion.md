@@ -120,7 +120,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 ### Task 1: Shared non-mutating sort planner
 
-**Execution record (2026-12-10):** The shared planner and sorter integration are implemented on `main`. Windows CI verified the complete v4 suite with **184 passed** on the latest planner-hardening source commit. The packaged executable, installer build, artifact verification, and install/smoke/uninstall checks also passed on the preceding source commit; the latest source commit is undergoing the same full workflow. The standalone pre-implementation red phase in Step 2 was not run separately because this session had no local checkout. The first remote CI execution exposed two issues (Project Protection analysis logging and a shared temporary-path assertion); both were corrected. This is a documented TDD-process deviation, not a claim that the red phase was performed.
+**Execution record (2026-12-10):** The shared planner and sorter integration are implemented on `main` at source commit `239615447437d26a475c3f53b7af0e2fe355e164`. Windows Actions run `48463527226` completed successfully: **184 passed in 2.77s**, Python compilation passed, EXE and installer builds passed, release artifacts verified, packaged EXE smoke test passed, and install/smoke/uninstall preserved user data. The standalone pre-implementation red phase in Step 2 was not run separately because this session had no local checkout. The first remote CI execution exposed two issues (Project Protection analysis logging and a shared temporary-path assertion); both were corrected. This is a documented TDD-process deviation, not a claim that the red phase was performed.
 
 
 **Files:**
