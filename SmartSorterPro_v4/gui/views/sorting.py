@@ -4,7 +4,7 @@ import customtkinter as ctk
 
 from gui.components.surface_card import SurfaceCard
 from gui.components.responsive_grid import bind_responsive_wraplength
-from gui.theme.tokens import COLORS, RADIUS, make_font
+from gui.theme.tokens import COLORS, make_font
 from gui.views.base import BaseView
 
 
@@ -35,14 +35,6 @@ class SortingView(BaseView):
             text_color=COLORS["text_secondary"], font=make_font("section", "bold"),
         )
         self.state_label.grid(row=2, column=0, sticky="w", padx=16, pady=(0, 10))
-        self.progress_bar = ctk.CTkProgressBar(
-            self.operation_card, height=10, progress_color=COLORS["accent"],
-            fg_color=COLORS["track"], corner_radius=RADIUS["control"],
-        )
-        self.progress_bar.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 16))
-        self.progress_bar.set(0)
-        self.app.progress_bar = self.progress_bar
-
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 16))
         self.start_button = ctk.CTkButton(
@@ -52,15 +44,6 @@ class SortingView(BaseView):
             text_color=COLORS["on_accent"], font=make_font("body", "bold"),
         )
         self.start_button.pack(side="left")
-        self.cancel_button = ctk.CTkButton(
-            actions, text="Запросить отмену", height=40,
-            command=self.app.cancel_sorting,
-            fg_color=COLORS["surface_alt"], hover_color=COLORS["surface_hover"],
-            text_color=COLORS["text"], border_color=COLORS["border"], border_width=1,
-            font=make_font("body"),
-        )
-        self.cancel_button.pack(side="left", padx=(8, 0))
-
         log_card = SurfaceCard(self)
         log_card.grid(row=4, column=0, sticky="nsew", padx=24, pady=(0, 20))
         log_card.grid_columnconfigure(0, weight=1)
