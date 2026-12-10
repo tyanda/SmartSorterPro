@@ -92,6 +92,11 @@ class SmartSorterApp(ctk.CTk):
         self._close_poll_after_id = None
         self._close_started_at = None
         self._close_warning_shown = False
+        self._shutdown_finalized = False
+        self._shutdown_prompt = None
+        self._watchdog_stop_locks = []
+        self._watchdog_finalizers_inflight = set()
+        self._watchdog_retry_state = {}
 
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
@@ -935,10 +940,8 @@ class SmartSorterApp(ctk.CTk):
         if guard is not None:
             with guard:
                 retired = list(getattr(self, "_retired_monitor_locks", ()))
-                pending = list(getattr(self, "_pending_watchdog_stops", ()))
         else:
             retired = list(getattr(self, "_retired_monitor_locks", ()))
-            pending = list(getattr(self, "_pending_watchdog_stops", ()))
 
         finalizer_locks = list(getattr(self, "_watchdog_stop_locks", ()))
         callback_locks = [
