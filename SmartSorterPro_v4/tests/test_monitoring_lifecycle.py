@@ -374,6 +374,9 @@ def test_window_close_waits_for_monitor_transition_worker():
         def _dispatch_ui_events(self, *, closing=False):
             SmartSorterApp._dispatch_ui_events(self, closing=closing)
 
+        def _finish_close_when_idle(self):
+            SmartSorterApp._finish_close_when_idle(self)
+
         def after(self, _delay, callback):
             self.callbacks.append(callback)
 

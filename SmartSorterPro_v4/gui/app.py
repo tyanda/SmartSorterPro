@@ -43,6 +43,7 @@ from gui.views.settings import SettingsView
 from gui.theme.tokens import COLORS, WINDOW
 from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import WatchdogMonitor
+from monitoring.lifecycle import wait_for_monitor_quiescence
 from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
