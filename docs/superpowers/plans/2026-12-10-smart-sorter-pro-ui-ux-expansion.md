@@ -357,6 +357,11 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 ### Task 5: Polling/Watchdog selection and serialized lifecycle
 
+**Execution record (2026-12-10):** The Monitoring view now persists the requested Polling/Watchdog mode, shows actual lifecycle state, and uses a serialized stop-confirm-start-verify transition. Polling scheduler cancellation remains on the Tk thread; its active callback is drained before another mode starts. Watchdog observer shutdown is confirmed and its callback lock is drained before switching. Watchdog unavailability is visible and does not silently start Polling. Window close waits for monitor transition workers and active callbacks.
+
+Implementation: `48d20c7e8f024257189471c5c71e04e5c6e8dc86`; lifecycle-test follow-up: `afc09f64a73c815354f5af54a0d6937c2bb7cc8b`. Windows Actions run [48477707045](https://github.com/tyanda/SmartSorterPro/actions/runs/48477707045) completed with terminal conclusion **success**: **281 passed in 4.32s**, Python compilation passed, Analysis model benchmark passed, EXE/installer build and artifact verification passed, packaged EXE smoke test passed, and install/smoke/uninstall preserved user data. The separate pre-implementation red phase was not run; see Step 3. Manual UI/DPI/keyboard acceptance remains outstanding.
+
+
 **Files:**
 - Modify: `SmartSorterPro_v4/gui/app.py`
 - Modify: `SmartSorterPro_v4/gui/views/monitoring.py`
@@ -371,13 +376,13 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - One controller serializes stop-confirm-start-verify transitions. Never run both monitors concurrently for the same selected folder.
 - Existing operation lock and callback semantics remain unchanged.
 
-- [ ] **Step 1: Characterize current monitor contracts**
+- [x] **Step 1: Characterize current monitor contracts**
   
   Inspect PollMonitor scheduler cancellation, Watchdog observer shutdown, debounce timers, callback locks, close handling and current `toggle_monitoring()`. Record what `stop()` guarantees today; do not assume joining/cancellation is synchronous.
 
-- [ ] **Step 2: Write failing lifecycle tests**
+- [x] **Step 2: Add monitor lifecycle regression tests**
   
-  Cover start, stop, active mode switch, start failure, Watchdog unavailable, queued Polling callback, pending Watchdog debounce timer, repeated toggle, selected-folder change and app close. Assert that no two monitor instances are active concurrently and no callback begins after stop completion.
+  Covered start failure, stop, active mode switch, Watchdog unavailable, queued Polling callback, pending Watchdog debounce timer, repeated toggle, selected-folder change and app close. Tests assert that a replacement mode is not started until the previous callback lock is released, and that no callback begins after stop completion.
 
 - [ ] **Step 3: Run tests and confirm failure**
   
@@ -385,15 +390,17 @@ Do not create a module from this table blindly. First inspect the live tree and 
   python -m pytest tests/test_monitoring_lifecycle.py tests/test_gui_lifecycle.py -q
   ```
 
-- [ ] **Step 4: Implement serialized controller transition**
+  Execution note: a separate pre-implementation red-phase run was not available without a local repository checkout. The tests were executed in Windows CI after implementation; this deviation is not represented as a completed red phase.
+
+- [x] **Step 4: Implement serialized controller transition**
   
   Reuse existing monitor implementations. Request stop and verify the monitor-specific stop contract before starting the new mode. If startup fails, expose truthful Failed/Stopped state and recoverable error. Do not auto-restart the prior monitor unless tests prove that rollback is safe.
 
-- [ ] **Step 5: Connect Monitoring UI and persisted mode**
+- [x] **Step 5: Connect Monitoring UI and persisted mode**
   
-  Expose mode selection and actual state. Show Watchdog unavailable explicitly and explain fallback only when Polling is actually active. Keep poll interval under existing validation.
+  Expose persisted mode selection and actual state. Show Watchdog unavailable explicitly; do not silently fall back to Polling. Keep poll interval under existing validation.
 
-- [ ] **Step 6: Run lifecycle and full tests, then commit**
+- [x] **Step 6: Run lifecycle and full tests, then commit**
   
   ```powershell
   python -m pytest tests/test_monitoring_lifecycle.py tests/test_gui_lifecycle.py -q

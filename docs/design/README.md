@@ -22,6 +22,7 @@ This directory is the source of truth for the SmartSorterPro UI UI/UX system, im
 
 - [Operation confirmation and journal guard](./SMARTSORTERPRO_UI_UX_OPERATION_GUARDS_2026-12-10.md)
 - [Settings category editor and classifier precedence](./SMARTSORTERPRO_CONFIG_EDITOR_2026-12-10.md)
+- [Polling/Watchdog mode selection and lifecycle](./SMARTSORTERPRO_MONITORING_LIFECYCLE_2026-12-10.md)
 
 ## Verified baseline
 
