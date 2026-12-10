@@ -29,6 +29,7 @@ class MonitorHarness:
             "monitoring": {"use_watchdog": False, "poll_interval_ms": 5000}
         }
         self.scheduled = []
+        self.cancelled_jobs = []
         self.destroyed = False
         self.controls_state = "normal"
         self._progress_lock = threading.Lock()
@@ -94,8 +95,8 @@ class MonitorHarness:
         self.worker.start()
         return True
 
-    def after_cancel(self, _job):
-        pass
+    def after_cancel(self, job):
+        self.cancelled_jobs.append(job)
 
     def _dispatch_ui_events(self, *, closing=False):
         return SmartSorterApp._dispatch_ui_events(self, closing=closing)
@@ -575,6 +576,7 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
 
     class FailingWatchdogMonitor:
         def __init__(self, callback):
+            self.callback = callback
             self._lock = threading.Lock()
             self.stopped = False
         def start(self, _path):
@@ -605,6 +607,8 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
     assert errors
     assert instances[0].stopped
     assert instances[0].wait is False
+    failed_generation_event = instances[0].callback.__defaults__[0]
+    assert failed_generation_event.is_set()
 
 
 
@@ -711,3 +715,30 @@ def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
                 handler.close()
         for handler in previous_handlers:
             logger.addHandler(handler)
+
+
+
+def test_app_polling_stop_cancels_scheduled_callback(tmp_path, monkeypatch):
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
+    monkeypatch.setattr(PollMonitor, "_try_sort", lambda _self, _path: None)
+
+    monitor = _start(app)
+    assert app.scheduled
+    scheduled_job_id = len(app.scheduled)
+
+    _stop(app)
+
+    assert app.cancelled_jobs == [scheduled_job_id]
+    assert not monitor.is_monitoring
+
+
+def test_repeated_polling_stop_start_prunes_generation_locks(tmp_path, monkeypatch):
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+
+    for _ in range(5):
+        monitor = _start(app)
+        assert monitor._lock in app._retired_monitor_locks
+        _stop(app)
+        assert app._retired_monitor_locks == []
