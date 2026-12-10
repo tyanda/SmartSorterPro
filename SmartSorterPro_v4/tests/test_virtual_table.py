@@ -46,6 +46,7 @@ def test_pool_size_depends_on_viewport_not_total_row_count():
     [
         (-1, 0, 360, 36, 2),
         (10, -1, 360, 36, 2),
+        (10, float("nan"), 360, 36, 2),
         (10, 0, 0, 36, 2),
         (10, 0, 360, 0, 2),
         (10, 0, 360, 36, -1),
