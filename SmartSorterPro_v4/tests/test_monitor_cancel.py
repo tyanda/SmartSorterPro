@@ -644,6 +644,31 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
 
 
 
+def test_shutdown_uses_one_poll_chain_and_warns_after_deadline(tmp_path, monkeypatch):
+    import gui.app as app_module
+
+    app = MonitorHarness(tmp_path)
+    app._closing = True
+    app._close_started_at = 100.0
+    app.sorting_lock.acquire()
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: 111.0)
+
+    SmartSorterApp._finish_close_when_idle(app)
+    SmartSorterApp._finish_close_when_idle(app)
+
+    assert app._close_warning_shown
+    assert len(app.scheduled) == 1
+    assert app.scheduled[0][0] == 1000
+    assert app._close_poll_after_id == 1
+
+    app.sorting_lock.release()
+    _delay, callback = app.scheduled.pop(0)
+    callback()
+
+    assert app.destroyed
+    assert app._close_poll_after_id is None
+
+
 def test_close_retries_watchdog_finalizer_after_worker_start_failure(tmp_path):
     app = MonitorHarness(tmp_path)
     stopped = threading.Event()
