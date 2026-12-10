@@ -520,6 +520,42 @@ class SmartSorterApp(ctk.CTk):
                 lock for lock in self._retired_monitor_locks if lock.locked()
             ]
 
+    def _start_watchdog_finalizer(self, monitor) -> bool:
+        """Finalize a requested Watchdog stop on a worker, never on Tk."""
+        stop_lock = threading.Lock()
+        stop_lock.acquire()
+        with self._monitor_locks_guard:
+            self._retired_monitor_locks.append(stop_lock)
+
+        def finalize_watchdog():
+            try:
+                monitor.stop(wait=True)
+            except Exception:
+                logger.exception("Ошибка финализации Watchdog")
+            finally:
+                self._prune_retired_monitor_locks()
+                stop_lock.release()
+
+        worker = threading.Thread(
+            target=finalize_watchdog,
+            daemon=True,
+            name="watchdog-stop-worker",
+        )
+        try:
+            worker.start()
+        except Exception:
+            # Do not fall back to observer.stop() on the Tk thread. Keep the
+            # stop lock acquired: shutdown must not destroy the window while
+            # the Observer may still own emitter threads.
+            logger.exception("Не удалось запустить фоновую финализацию Watchdog")
+            with self._monitor_locks_guard:
+                self._pending_watchdog_stops = getattr(
+                    self, "_pending_watchdog_stops", []
+                )
+                self._pending_watchdog_stops.append((monitor, stop_lock))
+            return False
+        return True
+
     def _stop_monitoring(self) -> None:
         """Cancel the active generation and stop it without blocking the Tk thread."""
         event = self.current_monitor_event
@@ -532,48 +568,12 @@ class SmartSorterApp(ctk.CTk):
         self.poll_monitor = None
         self.watchdog_monitor = None
 
-        defer_lock_pruning = False
         try:
             if monitor is not None and use_watchdog:
-                # WatchdogMonitor.stop() joins its observer for up to five
-                # seconds. Keep that wait off Tk's main thread and track it
-                # with a lock so shutdown still waits for the stop to finish.
-                stop_lock = threading.Lock()
-                stop_lock.acquire()
-                with self._monitor_locks_guard:
-                    self._retired_monitor_locks.append(stop_lock)
-
-                def stop_watchdog():
-                    try:
-                        monitor.stop()
-                    except Exception:
-                        logger.exception("Ошибка остановки Watchdog")
-                    finally:
-                        # The handler's stopped gate is now closed. Preserve
-                        # its callback lock if a timer callback is still active.
-                        self._prune_retired_monitor_locks()
-                        stop_lock.release()
-
-                worker = threading.Thread(
-                    target=stop_watchdog,
-                    daemon=True,
-                    name="watchdog-stop-worker",
-                )
-                try:
-                    worker.start()
-                    defer_lock_pruning = True
-                except Exception:
-                    # Thread creation can fail under resource pressure. Never
-                    # call stop() with its default join on Tk's main thread.
-                    # Request observer shutdown without waiting; watchdog's
-                    # observer is daemonized and will exit asynchronously.
-                    logger.exception("Не удалось запустить фоновую остановку Watchdog")
-                    try:
-                        monitor.stop(wait=False)
-                    except Exception:
-                        logger.exception("Не удалось запросить остановку Watchdog")
-                    finally:
-                        stop_lock.release()
+                # request_stop only closes the handler gate and cancels debounce
+                # timers. Observer.stop() is deferred to the background worker.
+                monitor.request_stop()
+                self._start_watchdog_finalizer(monitor)
             elif monitor is not None:
                 monitor.stop()
         except Exception:
@@ -582,8 +582,7 @@ class SmartSorterApp(ctk.CTk):
             self._monitor_path = ""
             self._monitor_mode = ""
             self._use_watchdog = False
-            if not defer_lock_pruning:
-                self._prune_retired_monitor_locks()
+            self._prune_retired_monitor_locks()
 
     def toggle_monitoring(self):
         """Start or stop one isolated monitor generation."""
@@ -643,9 +642,10 @@ class SmartSorterApp(ctk.CTk):
             if monitor is not None:
                 try:
                     if self._use_watchdog:
-                        # Startup cleanup runs on the Tk thread too. A failed
-                        # Observer.start() must never make that path join().
-                        monitor.stop(wait=False)
+                        # Close the handler gate on Tk, then finalize Observer
+                        # asynchronously even when startup raised.
+                        monitor.request_stop()
+                        self._start_watchdog_finalizer(monitor)
                     else:
                         monitor.stop()
                 except Exception:
