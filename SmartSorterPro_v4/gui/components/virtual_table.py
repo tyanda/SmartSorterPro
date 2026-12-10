@@ -416,7 +416,7 @@ class VirtualTable(ctk.CTkFrame):
                     label.configure(text=value, text_color=color)
                 self.canvas.coords(slot["window"], 0, row_index * self._row_height_px)
                 self.canvas.itemconfigure(
-                    slot["window"], state="normal", width=width, height=self.row_height
+                    slot["window"], state="normal", width=width, height=self._row_height_px
                 )
                 slot["index"] = row_index
         finally:
@@ -474,7 +474,7 @@ class VirtualTable(ctk.CTkFrame):
         row_top = self._selected_index * self._row_height_px
         row_bottom = row_top + self._row_height_px
         if row_top < top:
-            self.canvas.yview_moveto(row_top / max(1, len(self._rows) * self.row_height))
+            self.canvas.yview_moveto(row_top / max(1, len(self._rows) * self._row_height_px))
         elif row_bottom > bottom:
             self.canvas.yview_moveto(
                 max(0, row_bottom - self.canvas.winfo_height())
