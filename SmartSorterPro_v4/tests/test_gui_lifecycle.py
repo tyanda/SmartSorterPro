@@ -724,3 +724,51 @@ def test_late_progress_cannot_reenable_cancel_after_cancel_request():
     SmartSorterApp._dispatch_ui_events(app)
 
     assert app.shell.progress == []
+
+
+
+def test_shell_progress_applies_only_to_the_matching_operation_and_cancellable_state():
+    from gui.services.ui_event_dispatcher import OperationProgress
+    from gui.shell.application_shell import ApplicationShell
+
+    class FakeLabel:
+        def __init__(self):
+            self.values = []
+
+        def configure(self, **kwargs):
+            self.values.append(kwargs)
+
+    class FakeButton:
+        def __init__(self):
+            self.values = []
+
+        def configure(self, **kwargs):
+            self.values.append(kwargs)
+
+    class FakeProgressBar:
+        def __init__(self):
+            self.values = []
+
+        def set(self, value):
+            self.values.append(value)
+
+    shell = ApplicationShell.__new__(ApplicationShell)
+    shell._operation_id = "op-current"
+    shell._progress_mode = "determinate"
+    shell.operation_label = FakeLabel()
+    shell.cancel_button = FakeButton()
+    shell.progress_bar = FakeProgressBar()
+
+    snapshot = OperationProgress(
+        "op-current", "Scanning", 0.65, 65, 100, "Анализ файлов", True
+    )
+    assert ApplicationShell.set_operation_progress(shell, snapshot)
+    assert shell.operation_label.values[-1]["text"] == "Анализ файлов"
+    assert shell.cancel_button.values[-1]["state"] == "normal"
+    assert shell.progress_bar.values == [0.65]
+
+    stale = OperationProgress(
+        "op-old", "Scanning", 0.9, None, None, "Старый анализ", True
+    )
+    assert not ApplicationShell.set_operation_progress(shell, stale)
+    assert shell.progress_bar.values == [0.65]
