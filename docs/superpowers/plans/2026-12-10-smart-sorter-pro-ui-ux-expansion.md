@@ -106,13 +106,13 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 - [ ] **Step 4: Record baseline**
   
-  Update the relevant design implementation report with the commit, test command/result and outstanding manual Windows checks. Do not claim a visual or accessibility check was performed unless it was.
+  Create `docs/design/SMARTSORTERPRO_UI_UX_EXPANSION_BASELINE_2026-12-10.md` with the exact commit, test command/result, source/test inventory and outstanding manual Windows checks. Add it to `docs/design/README.md`. Do not claim a visual or accessibility check was performed unless it was.
 
 - [ ] **Step 5: Commit the baseline record**
   
-  Stage only the documentation file and commit:
+  Stage only the new baseline report and design index, then commit:
   ```powershell
-  git add docs/design/SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md
+  git add docs/design/SMARTSORTERPRO_UI_UX_EXPANSION_BASELINE_2026-12-10.md docs/design/README.md
   git commit -m "docs: record UI UX expansion baseline"
   ```
 
