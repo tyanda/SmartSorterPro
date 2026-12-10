@@ -42,7 +42,7 @@ Root legacy monolith and v3 are retained historical code, not the active impleme
 
 The active v4 GUI uses the NEXUS / Dark Graphite design system and a persistent Application Shell with seven views: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring and Settings. Views render state and forward user actions to `gui/app.py`; core modules remain responsible for file operations.
 
-The current Analysis engine returns summary counters, not structured per-file preview records. The History screen represents the selected folder's current `sort_log.json`, not a multi-run archive. Settings retains the existing System/Dark/Light appearance selector and reports configuration fields read-only.
+The core Analysis planner now returns an immutable per-file `SortPlan`; the Analysis view displays its rows in a viewport-rendered table with in-memory search and sorting. The legacy `sort_directory()` tuple API remains backward-compatible. Operation progress and cancellation are exposed in a persistent Application Shell strip, including while another view is active. The History screen still represents the selected folder's current `sort_log.json`, not a multi-run archive. Settings retains the existing System/Dark/Light appearance selector and reports configuration fields read-only.
 
 ## Critical invariants
 1. Sorting processes files at the selected folder's top level only; no recursive sorting.
