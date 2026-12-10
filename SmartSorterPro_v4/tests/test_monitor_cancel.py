@@ -20,6 +20,8 @@ class MonitorHarness:
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.operation_state = "Idle"
+        # Mirror the app property used by the manual-sort confirmation path.
+        self.last_analysis_for_selected_path = None
         self._monitor_path = ""
         self._monitor_mode = ""
         self._use_watchdog = False
