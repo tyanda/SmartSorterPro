@@ -221,6 +221,7 @@ def get_target_folder(base_path: str, category: str, aliases: dict) -> str:
     return category
 
 
+
 def _sort_directory_unlocked(
     directory_path: str,
     silent: bool = False,
@@ -228,433 +229,178 @@ def _sort_directory_unlocked(
     progress_callback=None,
     cancel_flag=None,
 ) -> tuple[int, int, int, int]:
-    """
-    Основная функция сортировки файлов в указанной директории.
+    """Build the shared immutable plan, then optionally execute it safely."""
+    from .sort_plan import _build_sort_plan_unlocked
 
-    Args:
-        directory_path: Путь к директории для сортировки
-        silent: Не логировать каждое действие
-        dry_run: Режим анализа (без реального перемещения)
-        progress_callback: Функция для обновления прогресса (0.0 - 1.0)
-        cancel_flag: Ссылка на threading.Event для отмены операции
-
-    Returns:
-        tuple: (moved_count, error_count, skipped_count, duplicate_count)
-    """
-    if not directory_path or not os.path.isdir(directory_path):
-        return 0, 1, 0, 0
-    if is_reparse_point(directory_path):
-        logger.warning("Корневая папка является symlink/reparse point и не будет обработана: %s", directory_path)
-        return 0, 0, 1, 0
-
-    # Загружаем конфигурацию
-    config = get_config()
-    extensions = config.get("extensions", {})
-    folder_aliases = config.get("folder_aliases", {})
-    date_sort_categories = set(config.get("date_sort_categories", []))
-    name_patterns = config.get("name_patterns", {})
-    sample_size = config.get("dedup", {}).get("sample_size_mb", 1) * 1024 * 1024
-    ai_enabled = config.get("ai_classification", {}).get("enabled", True)
-    protect_projects = config.get("protect_projects", True)
-
-    moved_count = 0
-    error_count = 0
-    skipped_count = 0
-    duplicate_count = 0
-    duplicate_tasks = []
-
-    try:
-        selected_marker, items, child_directories = _scan_project_directory(directory_path)
-    except PermissionError as e:
-        logger.error("Нет прав на чтение папки %s: %s", directory_path, e)
-        return 0, 0, 0, 0
-    except OSError as e:
-        logger.error("Ошибка при чтении папки %s: %s", directory_path, e)
+    plan = _build_sort_plan_unlocked(
+        directory_path,
+        cancel_flag=cancel_flag,
+        progress_callback=progress_callback,
+    )
+    if plan.status == "cancelled":
+        logger.info("Планирование отменено; неполный план не будет исполнен.")
         return 0, 0, 0, 0
 
+    moved_count = plan.summary.moved
+    error_count = plan.summary.errors
+    skipped_count = plan.summary.skipped
+    duplicate_count = plan.summary.quarantined
     prefix = "[АНАЛИЗ] " if dry_run else ""
-    if protect_projects:
-        # Проверяем выбранную папку и родителей: вложенная папка тоже часть проекта.
-        # Resolve the selected directory before walking parents. A symlink may
-        # point into a project whose real ancestors are outside the lexical path.
-        resolved_directory = os.path.realpath(directory_path)
-        candidate = resolved_directory
-        selected_resolved = resolved_directory
-        while candidate:
-            marker = selected_marker if candidate == selected_resolved else None
-            if marker is None and candidate != selected_resolved:
-                try:
-                    marker, _, _ = _scan_project_directory(candidate)
-                except OSError:
-                    marker = None
-            if marker:
-                logger.info(
-                    "%sПроект пропущен целиком: %s (признак: %s)",
-                    prefix,
-                    candidate,
-                    marker,
-                )
-                return 0, 0, 1, 0
-            parent = os.path.dirname(candidate)
-            if parent == candidate:
-                break
-            candidate = parent
 
-        # Сортировщик работает только с файлами выбранного уровня. Проверяем его
-        # непосредственные подпапки, но внутрь обнаруженных проектов не заходим.
-        for child_path in child_directories:
-            try:
-                child_marker, _, _ = _scan_project_directory(child_path)
-            except OSError:
-                continue
-            if child_marker:
-                skipped_count += 1
-                logger.info(
-                    "%sПроектная папка пропущена: %s (признак: %s)",
-                    prefix,
-                    child_path,
-                    child_marker,
-                )
-
-    total = len(items)
-    self_names = get_self_filenames()
-
-    # Фаза 1: Сбор задач на перемещение
-    move_tasks = []
-
-    for idx, item in enumerate(items):
-        # Проверка отмены
-        if cancel_flag and cancel_flag.is_set():
-            logger.info("Сортировка отменена пользователем.")
-            break
-
-        if item in IGNORE_FILES or item in self_names:
-            continue
-
-        item_path = os.path.join(directory_path, item)
-        if is_reparse_point(item_path) or not os.path.isfile(item_path):
-            skipped_count += 1
-            logger.warning("Исходный объект изменился или не является обычным файлом; пропущен: %s", item_path)
-            continue
-
-        if not dry_run and is_file_locked(item_path):
-            if not silent:
-                logger.info("Файл занят, пропускаем: %s", item)
-            skipped_count += 1
-            continue
-
-        target_category = None
-        ai_subfolder = None
-        item_lower = item.lower()
-
-        # Приоритет 0: ИИ-классификация (семантические паттерны, даты, контент)
-        if ai_enabled:
-            ai_settings = config.get("ai_classification", {})
-            ai_result = ai_classify(item, item_path, name_patterns, ai_settings)
-            if ai_result:
-                target_category = ai_result.get("category")
-                ai_subfolder = ai_result.get("subfolder")
-                if not silent:
-                    logger.info(
-                        "ИИ-классификация: '%s' → %s%s",
-                        item,
-                        target_category or "?",
-                        f"/{ai_subfolder}" if ai_subfolder else "",
-                    )
-
-        # Приоритет 1: по маске имени (если ИИ не дал результата)
-        if not target_category:
-            for category, patterns in name_patterns.items():
-                if any(p.lower() in item_lower for p in patterns):
-                    target_category = category
-                    break
-
-        # Приоритет 2: по расширению
-        if not target_category:
-            _, ext = os.path.splitext(item)
-            for category, exts in extensions.items():
-                if ext.lower() in exts:
-                    target_category = category
-                    break
-
-        # Определяем путь только из безопасных компонентов.
-        try:
-            if target_category:
-                main_folder_name = get_target_folder(
-                    directory_path, target_category, folder_aliases
-                )
-                dest_parts = [main_folder_name]
-                if ai_subfolder:
-                    dest_parts.append(ai_subfolder)
-                elif target_category in date_sort_categories:
-                    dest_parts.append(get_file_date(item_path))
-            else:
-                main_folder_name = "_Unsorted"
-                dest_parts = [main_folder_name]
-
-            dest_path = safe_join_under_root(directory_path, *dest_parts)
-            final_file_path = safe_join_under_root(directory_path, *dest_parts, item)
-        except UnsafePathError as e:
-            error_count += 1
-            logger.error("Небезопасный путь назначения для '%s': %s", item, e)
-            continue
-
-        move_tasks.append(
-            {
-                "src": item_path,
-                "dest_dir": dest_path,
-                "dest_final": final_file_path,
-                "dest_parts": dest_parts,
-                "item_name": item,
-                "category": main_folder_name,
-            }
-        )
-
-        if progress_callback and idx % 20 == 0 and total > 0:
-            progress_callback(idx / total * 0.3)  # 30% на фазу анализа
-
-    # До публикации журнала отмена безопасна: файловая система ещё не менялась.
-    if cancel_flag and cancel_flag.is_set():
-        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+    if plan.status == "failed":
         return moved_count, error_count, skipped_count, duplicate_count
 
-    # Фаза 2: Группировка по конфликтам имён
-    conflicts = {}
-    ready_to_move = []
-
-    for task in move_tasks:
-        if cancel_flag and cancel_flag.is_set():
-            logger.info("Сортировка отменена до публикации журнала; план отброшен.")
-            return moved_count, error_count, skipped_count, duplicate_count
-        try:
-            task["dest_dir"] = safe_join_under_root(
-                directory_path, *task["dest_parts"]
+    if dry_run:
+        if not silent:
+            logger.info(
+                "Анализ завершен: %d обработано, %d дубликатов, %d ошибок, %d пропущено",
+                moved_count, duplicate_count, error_count, skipped_count,
             )
-            task["dest_final"] = safe_join_under_root(
-                directory_path, *task["dest_parts"], os.path.basename(task["dest_final"])
-            )
-        except UnsafePathError as e:
-            error_count += 1
-            logger.error("Путь назначения для '%s' заблокирован: %s", task["item_name"], e)
-            continue
-
-        if os.path.lexists(task["dest_final"]):
-            key = task["dest_final"]
-            if key not in conflicts:
-                conflicts[key] = []
-            conflicts[key].append(task)
-        else:
-            ready_to_move.append(task)
-
-    # Фаза 3: Обработка конфликтов (дубликаты через умный fingerprint)
-    def check_duplicate(t):
-        src = t["src"]
-        dest = t["dest_final"]
-        try:
-            if os.path.getsize(src) != os.path.getsize(dest):
-                return t, "rename"
-
-            # Используем многоуровневый fingerprint
-            is_duplicate = are_files_duplicates(src, dest, sample_size, cancel_flag)
-            if cancel_flag and cancel_flag.is_set():
-                return t, "cancelled"
-            if is_duplicate:
-                return t, "delete"
-            return t, "rename"
-        except Exception:
-            return t, "error"
-
-    if conflicts:
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            future_to_task = {}
-            for dest, task_list in conflicts.items():
-                for t in task_list:
-                    future_to_task[executor.submit(check_duplicate, t)] = t
-
-            done = 0
-            total_futures = len(future_to_task)
-            for future in as_completed(future_to_task):
-                if cancel_flag and cancel_flag.is_set():
-                    for pending_future in future_to_task:
-                        pending_future.cancel()
-                    break
-
-                t, action = future.result()
-                done += 1
-                if progress_callback and total_futures > 0:
-                    progress_callback(0.3 + done / total_futures * 0.4)
-
-                if action == "delete":
-                    if not dry_run:
-                        t["is_duplicate"] = True
-                        quarantine_parts = [".SmartSorterPro_Quarantine"]
-                        try:
-                            quarantine_dir = safe_join_under_root(
-                                directory_path, *quarantine_parts
-                            )
-                            base_name, ext_name = os.path.splitext(t["item_name"])
-                            quarantine_name = t["item_name"]
-                            quarantine_path = safe_join_under_root(
-                                directory_path, *quarantine_parts, quarantine_name
-                            )
-                            counter = 1
-                            while os.path.lexists(quarantine_path):
-                                quarantine_name = f"{base_name}_{counter}{ext_name}"
-                                quarantine_path = safe_join_under_root(
-                                    directory_path, *quarantine_parts, quarantine_name
-                                )
-                                counter += 1
-                        except UnsafePathError as e:
-                            error_count += 1
-                            logger.error(
-                                "Карантин дубликатов заблокирован для '%s': %s",
-                                t["item_name"],
-                                e,
-                            )
-                            continue
-
-                        t["dest_final"] = quarantine_path
-                        t["dest_dir"] = quarantine_dir
-                        t["dest_parts"] = quarantine_parts
-                        duplicate_tasks.append(t)
-                        if not silent:
-                            logger.info(
-                                "Дубликат будет перемещен в карантин: %s", t["item_name"]
-                            )
-                    else:
-                        duplicate_count += 1
-                        moved_count += 1
-                        if not silent:
-                            logger.info(
-                                "%sБудет перемещен в карантин (дубликат): %s",
-                                prefix,
-                                t["item_name"],
-                            )
-
-                elif action == "rename":
-                    base_name, ext_name = os.path.splitext(t["item_name"])
-                    counter = 1
-                    new_dest = t["dest_final"]
-                    while os.path.exists(new_dest):
-                        new_name = f"{base_name}_{counter}{ext_name}"
-                        new_dest = os.path.join(t["dest_dir"], new_name)
-                        counter += 1
-
-                    t["dest_final"] = new_dest
-                    ready_to_move.append(t)
-                    if counter > 1 and not silent:
-                        logger.info(
-                            "%sКонфликт имён: '%s' → '%s'",
-                            prefix,
-                            t["item_name"],
-                            os.path.basename(new_dest),
-                        )
-                elif action == "cancelled":
-                    # The worker observed cancellation while fingerprinting.
-                    continue
-                else:
-                    error_count += 1
-
-    # Проверяем отмену после завершения чтения конфликтов. Потоки fingerprint
-    # не меняют файлы; при отмене весь неполный план можно безопасно отбросить.
-    if cancel_flag and cancel_flag.is_set():
-        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
         return moved_count, error_count, skipped_count, duplicate_count
 
-    # Журналируем план до изменений: после сбоя Undo сможет проверить пути.
-    if not dry_run and (ready_to_move or duplicate_tasks):
+    if cancel_flag is not None and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return 0, 0, skipped_count, 0
+
+    root = os.path.abspath(directory_path)
+    planned = []
+    for row in plan.rows:
+        if row.outcome not in {"planned", "quarantine"}:
+            continue
+        try:
+            # Snapshot identity prevents a replacement file from being moved
+            # merely because it reused the same top-level filename.
+            current = os.stat(row.source_path, follow_symlinks=False)
+            identity = (
+                current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns
+            )
+            if (
+                is_reparse_point(row.source_path, current)
+                or not stat.S_ISREG(current.st_mode)
+                or identity != row.source_identity
+            ):
+                raise OSError("Исходный файл изменился после построения плана")
+
+            parts = tuple(row.destination_parts)
+            if not parts:
+                raise UnsafePathError("В плане отсутствуют компоненты назначения")
+            destination_name = os.path.basename(row.destination_path)
+            destination_dir = safe_join_under_root(root, *parts)
+            destination = safe_join_under_root(root, *parts, destination_name)
+
+            if row.outcome == "quarantine" and os.path.lexists(destination):
+                base_name, ext_name = os.path.splitext(row.source_name)
+                counter = 1
+                while os.path.lexists(destination):
+                    destination_name = f"{base_name}_{counter}{ext_name}"
+                    destination = safe_join_under_root(root, *parts, destination_name)
+                    counter += 1
+            elif os.path.lexists(destination):
+                raise FileExistsError(
+                    f"Назначение появилось после анализа: {destination}"
+                )
+
+            planned.append({
+                "src": row.source_path,
+                "dest_dir": destination_dir,
+                "dest_final": destination,
+                "dest_parts": parts,
+                "item_name": row.source_name,
+                "is_duplicate": row.is_duplicate,
+                "identity": row.source_identity,
+            })
+        except Exception as exc:
+            error_count += 1
+            logger.error("План для '%s' устарел или небезопасен: %s", row.source_name, exc)
+
+    if cancel_flag is not None and cancel_flag.is_set():
+        logger.info("Сортировка отменена до публикации журнала; план отброшен.")
+        return 0, 0, skipped_count, 0
+
+    if planned:
         from .undo import write_sort_log
 
-        log_path = os.path.join(directory_path, "sort_log.json")
-        planned_moves = ready_to_move + duplicate_tasks
+        log_path = os.path.join(root, "sort_log.json")
         log_data = {
             "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "moves": [
                 [
-                    os.path.relpath(t["src"], directory_path),
-                    os.path.relpath(t["dest_final"], directory_path),
+                    os.path.relpath(task["src"], root),
+                    os.path.relpath(task["dest_final"], root),
                 ]
-                for t in planned_moves
+                for task in planned
             ],
             "version": "4.1",
             "failed": [],
         }
         try:
+            # Journal publication remains before directory creation or moves.
             write_sort_log(log_path, log_data)
-        except Exception as e:
+        except Exception as exc:
             logger.error(
                 "Найден существующий журнал или не удалось его создать. "
-                "Сначала выполните Undo; перемещения отменены: %s",
-                e,
+                "Сначала выполните Undo; перемещения отменены: %s", exc,
             )
-            return moved_count, error_count + len(planned_moves), skipped_count, duplicate_count
+            return moved_count, error_count + len(planned), skipped_count, duplicate_count
 
-    # Фаза 4: Перемещение файлов с shutil.move
-    ready_to_move = ready_to_move + duplicate_tasks
-    total_moves = len(ready_to_move)
-    for idx, t in enumerate(ready_to_move):
-        if cancel_flag and cancel_flag.is_set():
+    moved_count = 0
+    duplicate_count = 0
+    total_moves = len(planned)
+    for index, task in enumerate(planned):
+        if cancel_flag is not None and cancel_flag.is_set():
             logger.info("Сортировка отменена пользователем во время перемещения.")
             break
-
         try:
-            if not dry_run:
-                destination_name = os.path.basename(t["dest_final"])
-                t["dest_dir"] = safe_join_under_root(
-                    directory_path, *t["dest_parts"]
-                )
-                t["dest_final"] = safe_join_under_root(
-                    directory_path, *t["dest_parts"], destination_name
-                )
+            current = os.stat(task["src"], follow_symlinks=False)
+            identity = (
+                current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns
+            )
+            if (
+                is_reparse_point(task["src"], current)
+                or not stat.S_ISREG(current.st_mode)
+                or identity != task["identity"]
+            ):
+                raise OSError("Исходный файл изменился перед перемещением")
 
-                # Создаём папку только после записи журнала, затем повторно
-                # проверяем реальный путь перед перемещением файла.
-                os.makedirs(t["dest_dir"], exist_ok=True)
-                t["dest_dir"] = safe_join_under_root(
-                    directory_path, *t["dest_parts"]
-                )
-                t["dest_final"] = safe_join_under_root(
-                    directory_path, *t["dest_parts"], destination_name
-                )
-                move_file(t["src"], t["dest_final"])
+            parts = task["dest_parts"]
+            destination_name = os.path.basename(task["dest_final"])
+            destination_dir = safe_join_under_root(root, *parts)
+            destination = safe_join_under_root(root, *parts, destination_name)
+            if os.path.lexists(destination):
+                raise FileExistsError(f"Файл назначения уже существует: {destination}")
+
+            os.makedirs(destination_dir, exist_ok=True)
+            # Resolve again after mkdir to reject a concurrently introduced
+            # symlink/junction/reparse point before handing the path to move_file.
+            destination_dir = safe_join_under_root(root, *parts)
+            destination = safe_join_under_root(root, *parts, destination_name)
+            if os.path.lexists(destination):
+                raise FileExistsError(f"Файл назначения уже существует: {destination}")
+            move_file(task["src"], destination)
 
             moved_count += 1
-            if t.get("is_duplicate"):
+            if task["is_duplicate"]:
                 duplicate_count += 1
             if not silent:
-                action_word = "Будет перемещен" if dry_run else "Перемещен"
                 logger.info(
-                    "%s%s: %s → %s",
-                    prefix,
-                    action_word,
-                    t["item_name"],
-                    os.path.relpath(t["dest_final"], directory_path),
+                    "%sПеремещен: %s → %s",
+                    prefix, task["item_name"], os.path.relpath(destination, root),
                 )
-        except Exception as e:
+        except Exception as exc:
             error_count += 1
-            logger.error(
-                "%sОшибка перемещения '%s': %s", prefix, t["item_name"], e
-            )
+            logger.error("Ошибка перемещения '%s': %s", task["item_name"], exc)
 
-        if progress_callback and total_moves > 0:
-            progress_callback(0.7 + idx / total_moves * 0.3)
+        if progress_callback and total_moves:
+            progress_callback(0.7 + (index + 1) / total_moves * 0.3)
 
     if not silent:
-        summary_word = "Анализ завершен" if dry_run else "Сортировка завершена"
         logger.info(
-            "%s: %d обработано, %d дубликатов, %d ошибок, %d пропущено",
-            summary_word,
-            moved_count,
-            duplicate_count,
-            error_count,
-            skipped_count,
+            "Сортировка завершена: %d обработано, %d дубликатов, %d ошибок, %d пропущено",
+            moved_count, duplicate_count, error_count, skipped_count,
         )
-
     if progress_callback:
         progress_callback(1.0)
-
     return moved_count, error_count, skipped_count, duplicate_count
-
 
 
 def sort_directory(
