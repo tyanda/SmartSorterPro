@@ -47,7 +47,7 @@ def _parse_timestamp(value: str) -> datetime:
     normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
         parsed = datetime.fromisoformat(normalized)
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise ValueError("completed_at must be a valid ISO 8601 timestamp") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("completed_at must include a timezone")
@@ -83,13 +83,13 @@ class HistoryRecord:
         if not isinstance(self.operation_id, str) or not self.operation_id.strip():
             raise ValueError("operation_id must be a non-empty string")
         _parse_timestamp(self.completed_at)
-        if self.operation_type not in OPERATION_TYPES:
+        if not isinstance(self.operation_type, str) or self.operation_type not in OPERATION_TYPES:
             raise ValueError(f"Unsupported operation_type: {self.operation_type!r}")
-        if self.trigger not in OPERATION_TRIGGERS:
+        if not isinstance(self.trigger, str) or self.trigger not in OPERATION_TRIGGERS:
             raise ValueError(f"Unsupported operation trigger: {self.trigger!r}")
         if not isinstance(self.selected_folder, str) or not self.selected_folder.strip():
             raise ValueError("selected_folder must be a non-empty string")
-        if self.status not in OPERATION_STATUSES:
+        if not isinstance(self.status, str) or self.status not in OPERATION_STATUSES:
             raise ValueError(f"Unsupported operation status: {self.status!r}")
         for field_name in OPTIONAL_FIELDS:
             value = getattr(self, field_name)
@@ -225,7 +225,7 @@ def read_operation_history(path=None) -> list[HistoryRecord]:
                 try:
                     payload = json.loads(line)
                     records.append(HistoryRecord.from_dict(payload))
-                except (json.JSONDecodeError, TypeError, ValueError, UnicodeError) as exc:
+                except (json.JSONDecodeError, TypeError, ValueError, UnicodeError, OverflowError) as exc:
                     logger.warning(
                         "Skipping malformed operation history record at line %d: %s",
                         line_number,
