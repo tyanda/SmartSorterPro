@@ -104,6 +104,7 @@ def filter_preview_rows(rows, query: str = "") -> tuple:
             row.category or "",
             row.destination_path or "",
             row.outcome or "",
+            OUTCOME_LABELS.get(row.outcome, row.outcome),
             row.reason or "",
             row.error or "",
         )).casefold()
