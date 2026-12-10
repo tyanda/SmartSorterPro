@@ -772,3 +772,43 @@ def test_shell_progress_applies_only_to_the_matching_operation_and_cancellable_s
     )
     assert not ApplicationShell.set_operation_progress(shell, stale)
     assert shell.progress_bar.values == [0.65]
+
+
+
+def test_shell_cancel_routes_to_existing_worker_cancel_event():
+    class FakeCancelEvent:
+        def __init__(self):
+            self.cancelled = False
+
+        def set(self):
+            self.cancelled = True
+
+        def is_set(self):
+            return self.cancelled
+
+    class FakeShell:
+        def __init__(self):
+            self.states = []
+
+        def set_operation_state(self, *args, **kwargs):
+            self.states.append((args, kwargs))
+
+    class FakeApp:
+        sorting_in_progress = True
+        operation_state = "Scanning"
+        last_status_text = ""
+        _active_operation_id = "op-current"
+        cancel_event = FakeCancelEvent()
+        shell = FakeShell()
+
+        def refresh_views(self):
+            self.refreshed = True
+
+    app = FakeApp()
+    SmartSorterApp.cancel_sorting(app)
+
+    assert app.cancel_event.is_set()
+    assert app.operation_state == "Cancelling"
+    assert app.shell.states[-1][0][1] == "Cancelling"
+    assert app.shell.states[-1][1]["cancellable"] is False
+    assert app.refreshed
