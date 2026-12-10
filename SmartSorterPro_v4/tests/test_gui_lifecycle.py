@@ -8,8 +8,26 @@ from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import SortEventHandler
 
 
+class _ShutdownHarness:
+    """Minimal implementation of the shutdown contract used by headless tests."""
+
+    SHUTDOWN_DEADLINE_SECONDS = SmartSorterApp.SHUTDOWN_DEADLINE_SECONDS
+
+    def _shutdown_locks(self):
+        return SmartSorterApp._shutdown_locks(self)
+
+    def _log_shutdown_error(self, message):
+        return SmartSorterApp._log_shutdown_error(self, message)
+
+    def _schedule_close_poll(self, delay_ms=100):
+        if getattr(self, "_close_poll_after_id", None) is not None:
+            return
+        self._close_poll_after_id = self.after(
+            delay_ms, lambda: SmartSorterApp._finish_close_when_idle(self)
+        )
+
 def test_window_close_waits_for_sorting_and_monitor_locks():
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self.sorting_lock = threading.Lock()
             self.poll_monitor = type("Monitor", (), {"_lock": threading.Lock()})()
