@@ -298,6 +298,9 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 ### Task 4: Supported Settings category and rule editor
 
+**Execution record (2026-12-10):** The pure config editor, guided Settings UI, characterization/regression tests and implementation notes are committed on `main` at `954100265f777993c877843a1aacfb60dc3d4f21`. Windows Actions run [48475622573](https://github.com/tyanda/SmartSorterPro/actions/runs/48475622573) completed with terminal conclusion **success**: **268 passed in 3.60s**, Python compilation passed, the 1K/5K/20K Analysis model benchmark passed, EXE and installer builds passed, release artifacts verified, packaged EXE smoke test passed, and install/smoke/uninstall preserved user data. The separate pre-implementation red phase was not run; see Step 3 for the documented deviation. Manual visual/focus/DPI review of the Settings screen remains part of Windows acceptance.
+
+
 **Files:**
 - Create: `SmartSorterPro_v4/core/config_editor.py`
 - Modify: `SmartSorterPro_v4/gui/views/settings.py`
@@ -340,7 +343,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   
   Support only `extensions`, `folder_aliases`, `name_patterns`, and `date_sort_categories`. Do not add a general-purpose JSON editor. Show the real active config path, validation errors, save/cancel and explicit delete confirmation. Built-in category names are read-only; user-defined category names can be changed.
 
-- [ ] **Step 7: Run config safety and full tests, then commit**
+- [x] **Step 7: Run config safety and full tests, then commit**
   
   ```powershell
   python -m pytest tests/test_config_editor.py tests/test_settings_view.py -q
@@ -535,7 +538,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 1. This plan authorizes planning only. No application code changes begin until the owner approves this plan.
 2. The History retention recommendation (**10,000 records or 365 days, whichever comes first**) is not approved by inclusion here. Until explicitly accepted, no automatic retention deletion is implemented.
-3. Duplicate-extension handling is decided only after classifier characterization tests establish current precedence.
+3. Duplicate-extension handling is based on the verified first-match classifier behavior; the editor rejects cross-category duplicate extensions and exact duplicate filename patterns.
 4. Undo optimization is not presumed necessary. Benchmark and fault-injection evidence decide whether a separate proposal is warranted.
 5. Windows DPI, Drag & Drop, keyboard and packaged long-path behavior require actual Windows acceptance; CI is not a substitute.
 6. No cosmetic expansion outside the approved design, no new runtime dependency, no release/version change, no installer migration, no journal schema change and no PR work are included.

@@ -50,6 +50,17 @@ This is an intentional safety boundary. Allowing built-in category rename/delete
 - Unsafe names, invalid extensions, duplicate extensions/patterns, empty values, missing date-sort references and malformed maps are rejected.
 - Settings comma-separated field parsing/formatting is covered.
 
+## Verification result
+
+Windows Actions run 48475622573 completed successfully:
+
+- `python -m pytest -q tests`: **268 passed in 3.60s**.
+- Python module compilation passed.
+- Analysis model benchmark passed: 1K rows filter/sort 1.12/0.15 ms; 5K 4.92/0.73 ms; 20K 19.33/2.90 ms. Viewport pool remained 21 rows / 126 row widgets. These are model timings, not Tk rendering timings.
+- v4 EXE and installer build passed; release artifacts verified.
+- Packaged EXE smoke test passed.
+- Install, installed EXE smoke test, uninstall and user-data preservation passed.
+
 ## Acceptance boundary
 
 Automated tests and Windows CI verify code paths and packaging. They do not prove the visual layout, focus order, or manual usability of the Settings screen at different Windows DPI scales. Those checks remain in the final Windows acceptance task.
