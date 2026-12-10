@@ -540,3 +540,104 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
         if new_worker is not None and new_worker.ident is not None:
             new_worker.join(2)
 
+
+
+
+def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    stopped_with_wait = []
+    class FakeWatchdogMonitor:
+        def __init__(self, callback):
+            self._lock = threading.Lock()
+            self.is_monitoring = True
+        def start(self, _path):
+            pass
+        def stop(self, *, wait=True):
+            stopped_with_wait.append(wait)
+            self.is_monitoring = False
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", FakeWatchdogMonitor)
+
+    real_start = threading.Thread.start
+    def fail_stop_worker(thread):
+        if thread.name == "watchdog-stop-worker":
+            raise RuntimeError("simulated thread resource exhaustion")
+        return real_start(thread)
+    monkeypatch.setattr(threading.Thread, "start", fail_stop_worker)
+
+    SmartSorterApp.toggle_monitoring(app)
+    SmartSorterApp.toggle_monitoring(app)
+
+    assert stopped_with_wait == [False]
+    assert app.current_monitor_event is None
+    assert not app._retired_monitor_locks or all(
+        not lock.locked() for lock in app._retired_monitor_locks
+    )
+
+
+def test_polling_stop_cancels_real_scheduled_job(tmp_path, monkeypatch):
+    scheduled = {}
+    cancelled = []
+    def after(_delay, callback):
+        scheduled["callback"] = callback
+        return "poll-job-1"
+    def after_cancel(job):
+        cancelled.append(job)
+
+    monitor = PollMonitor(lambda _path: None)
+    monitor.set_scheduler(after, after_cancel)
+    monkeypatch.setattr(monitor, "_try_sort", lambda _path: None)
+    monitor.start(str(tmp_path), 250)
+
+    assert "callback" in scheduled
+    monitor.stop()
+    assert cancelled == ["poll-job-1"]
+    assert not monitor.is_monitoring
+
+
+def test_watchdog_handler_stop_prevents_late_callback(tmp_path):
+    from monitoring.watchdog_monitor import SortEventHandler
+
+    callback_calls = []
+    callback_lock = threading.Lock()
+    handler = SortEventHandler(
+        lambda path: callback_calls.append(path),
+        callback_lock,
+        watch_path=str(tmp_path),
+    )
+    handler.stop()
+    handler._try_sort(str(tmp_path / "late.txt"))
+    assert callback_calls == []
+
+
+def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    class FailingWatchdogMonitor:
+        def __init__(self, callback):
+            self._lock = threading.Lock()
+            self.stopped = False
+        def start(self, _path):
+            raise RuntimeError("simulated observer startup failure")
+        def stop(self):
+            self.stopped = True
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", FailingWatchdogMonitor)
+    errors = []
+    monkeypatch.setattr(app_module.messagebox, "showerror",
+                        lambda *args: errors.append(args))
+
+    SmartSorterApp.toggle_monitoring(app)
+
+    assert app.current_monitor_event is None
+    assert app.poll_monitor is None
+    assert app.watchdog_monitor is None
+    assert not app.is_monitoring
+    assert errors
