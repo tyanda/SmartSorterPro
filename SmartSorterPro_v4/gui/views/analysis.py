@@ -126,6 +126,20 @@ class AnalysisView(BaseView):
 
     def _on_search(self, _event=None):
         self.table.set_query(self.search_entry.get())
+        self._update_row_count()
+
+    def _update_row_count(self):
+        plan = self._displayed_plan
+        if plan is None:
+            self.row_count_label.configure(text="Нет результатов")
+            return
+        total = len(plan.rows)
+        visible = len(self.table.rows)
+        if self.search_entry.get().strip():
+            label = f"Показано {visible:,} из {total:,} строк"
+        else:
+            label = f"Строк в плане: {total:,}"
+        self.row_count_label.configure(text=label.replace(",", " "))
 
     def _on_row_selected(self, row):
         if row is None:
@@ -172,9 +186,7 @@ class AnalysisView(BaseView):
                     self.table.set_empty_message(
                         "Нет строк для отображения. Файлы могли быть исключены правилами."
                     )
-                self.row_count_label.configure(
-                    text=f"Строк в плане: {len(plan.rows):,}".replace(",", " ")
-                )
+                self._update_row_count()
 
         if plan is not None:
             values = analysis_summary_values(plan)
