@@ -6,6 +6,8 @@ from gui.components.virtual_table import (
     filter_preview_rows,
     pool_size_for_viewport,
     sort_preview_rows,
+    preview_cell_values,
+    selected_preview_row,
 )
 
 
@@ -128,3 +130,27 @@ def test_twenty_thousand_preview_rows_filter_sort_and_keep_widget_pool_bounded()
     assert pool_size_for_viewport(
         360, row_height=36, buffer=2, total_rows=len(rows)
     ) == 14
+
+
+
+def test_preview_cells_and_selection_are_resolved_from_the_loaded_model(tmp_path):
+    destination = tmp_path / "Images_Web" / "photo.jpg"
+    row = _row(
+        "photo.jpg",
+        "Images_Web",
+        str(destination),
+        "quarantine",
+        "Identical file",
+    )
+
+    assert preview_cell_values(row, str(tmp_path)) == (
+        "photo.jpg",
+        "Images_Web",
+        str(destination.relative_to(tmp_path)),
+        "Карантин",
+        "Identical file",
+    )
+    assert selected_preview_row((row,), 0) is row
+    assert selected_preview_row((row,), None) is None
+    assert selected_preview_row((row,), -1) is None
+    assert selected_preview_row((row,), 1) is None
