@@ -18,6 +18,9 @@ class MonitorHarness:
         self._pending_watchdog_stops = []
         self._monitor_locks_guard = threading.Lock()
         self._closing = False
+        self._close_poll_after_id = None
+        self._close_started_at = None
+        self._close_warning_shown = False
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.operation_state = "Idle"
@@ -62,6 +65,15 @@ class MonitorHarness:
     def after(self, delay, callback):
         self.scheduled.append((delay, callback))
         return len(self.scheduled)
+
+    def _schedule_close_poll(self, delay_ms=100):
+        return SmartSorterApp._schedule_close_poll(self, delay_ms)
+
+    def _run_close_poll(self):
+        return SmartSorterApp._run_close_poll(self)
+
+    def _retry_pending_watchdog_stops(self):
+        return SmartSorterApp._retry_pending_watchdog_stops(self)
 
     def refresh_views(self):
         pass
