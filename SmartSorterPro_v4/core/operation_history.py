@@ -5,7 +5,10 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import stat
 import threading
+
+from core.path_utils import is_reparse_point
 from typing import Any
 
 logger = logging.getLogger("SmartSorterPro.History")
@@ -167,6 +170,16 @@ def create_history_record(
     )
 
 
+def _validate_archive_target(target: str) -> None:
+    directory = os.path.dirname(os.path.abspath(target))
+    if os.path.lexists(directory) and is_reparse_point(directory):
+        raise OSError("Operation history directory must not be a symlink or reparse point")
+    if os.path.lexists(target):
+        info = os.lstat(target)
+        if is_reparse_point(target, info) or not stat.S_ISREG(info.st_mode):
+            raise OSError("Operation history archive must be a regular non-reparse file")
+
+
 def append_operation_record(record: HistoryRecord, path=None) -> None:
     """Append one complete JSONL record; archive failures never escape to the caller."""
     if not isinstance(record, HistoryRecord):
@@ -179,7 +192,11 @@ def append_operation_record(record: HistoryRecord, path=None) -> None:
     try:
         directory = os.path.dirname(os.path.abspath(target))
         os.makedirs(directory, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
+        _validate_archive_target(target)
+        flags = (
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND
+            | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        )
         with _APPEND_LOCK:
             descriptor = os.open(target, flags, 0o600)
             remaining = memoryview(encoded)
@@ -209,6 +226,12 @@ def read_operation_history(path=None) -> list[HistoryRecord]:
     target = os.fspath(path) if path is not None else default_history_path()
     records = []
     try:
+        directory = os.path.dirname(os.path.abspath(target))
+        if os.path.lexists(directory) and is_reparse_point(directory):
+            raise OSError("Operation history directory is a reparse point")
+        if not os.path.lexists(target):
+            return []
+        _validate_archive_target(target)
         stream = open(target, "r", encoding="utf-8")
     except FileNotFoundError:
         return []
