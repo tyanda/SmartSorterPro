@@ -193,7 +193,10 @@ def test_watchdog_generation_uses_its_own_cancellation_event(monkeypatch, tmp_pa
         def start(self, _path):
             self.is_monitoring = True
 
-        def stop(self):
+        def request_stop(self):
+            self.is_monitoring = False
+
+        def stop(self, *, wait=True):
             self.is_monitoring = False
 
     app = MonitorHarness(tmp_path)
@@ -238,7 +241,10 @@ def test_watchdog_stop_is_async_and_shutdown_waits_for_it(monkeypatch, tmp_path)
         def start(self, _path):
             self.is_monitoring = True
 
-        def stop(self):
+        def request_stop(self):
+            self.is_monitoring = False
+
+        def stop(self, *, wait=True):
             stop_entered.set()
             assert release_stop.wait(2)
             self.is_monitoring = False
@@ -522,16 +528,19 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
 def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_path):
     import gui.app as app_module
 
-    stopped_with_wait = []
+    requested = []
+    finalized = []
     class FakeWatchdogMonitor:
         def __init__(self, callback):
             self._lock = threading.Lock()
             self.is_monitoring = True
         def start(self, _path):
             pass
-        def stop(self, *, wait=True):
-            stopped_with_wait.append(wait)
+        def request_stop(self):
+            requested.append(True)
             self.is_monitoring = False
+        def stop(self, *, wait=True):
+            finalized.append(wait)
 
     app = MonitorHarness(tmp_path)
     app.config["monitoring"]["use_watchdog"] = True
@@ -548,9 +557,12 @@ def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_pa
     SmartSorterApp.toggle_monitoring(app)
     SmartSorterApp.toggle_monitoring(app)
 
-    assert stopped_with_wait == [False]
+    assert requested == [True]
+    assert finalized == []
     assert app.current_monitor_event is None
-    assert app._retired_monitor_locks == []
+    assert len(app._pending_watchdog_stops) == 1
+    assert app._retired_monitor_locks
+    assert any(lock.locked() for lock in app._retired_monitor_locks)
 
 
 def test_polling_stop_cancels_real_scheduled_job(tmp_path, monkeypatch):
@@ -580,12 +592,14 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
         def __init__(self, callback):
             self.callback = callback
             self._lock = threading.Lock()
-            self.stopped = False
+            self.requested = False
+            self.finalized = threading.Event()
         def start(self, _path):
             raise RuntimeError("simulated observer startup failure")
+        def request_stop(self):
+            self.requested = True
         def stop(self, *, wait=True):
-            self.stopped = True
-            self.wait = wait
+            self.finalized.set()
 
     instances = []
     app = MonitorHarness(tmp_path)
@@ -607,8 +621,8 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
     assert app.watchdog_monitor is None
     assert not app.is_monitoring
     assert errors
-    assert instances[0].stopped
-    assert instances[0].wait is False
+    assert instances[0].requested
+    assert instances[0].finalized.wait(2)
     failed_generation_event = instances[0].callback.__defaults__[0]
     assert failed_generation_event.is_set()
 
@@ -725,7 +739,9 @@ def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
             self.is_monitoring = False
         def start(self, _path):
             self.is_monitoring = True
-        def stop(self):
+        def request_stop(self):
+            self.is_monitoring = False
+        def stop(self, *, wait=True):
             stop_entered.set()
             assert release_stop.wait(2)
             logger.warning("final watchdog shutdown diagnostic")
