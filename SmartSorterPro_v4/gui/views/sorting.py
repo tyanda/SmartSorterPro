@@ -1,4 +1,4 @@
-"""Sorting controls, progress and bounded operation log."""
+"""Sorting controls and bounded operation log; progress is owned by the shell."""
 
 import customtkinter as ctk
 
@@ -80,8 +80,3 @@ class SortingView(BaseView):
         busy = self.app.sorting_in_progress
         allowed = self.app.is_selected_path_valid and not busy and not self.app.is_monitoring
         self.start_button.configure(state="normal" if allowed else "disabled")
-        self.cancel_button.configure(
-            state="normal" if operation_can_be_cancelled(
-                self.app.operation_state, self.app.cancel_event.is_set()
-            ) else "disabled"
-        )
