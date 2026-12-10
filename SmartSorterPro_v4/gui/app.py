@@ -17,6 +17,7 @@ import customtkinter as ctk
 
 from core.path_utils import is_reparse_point
 from core.sorter import sort_directory
+from core.operation_history import append_operation_record, create_history_record
 from core.sort_plan import build_sort_plan, PlanSummary, PreviewItem, SortPlan
 from core.undo import undo_sorting
 from core.config_loader import get_config, get_last_directory, save_last_directory
@@ -41,6 +42,24 @@ from monitoring.watchdog_monitor import WatchdogMonitor
 from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
+
+
+def _history_terminal_status(cancelled: bool, errors: int, completed_count: int) -> str:
+    if cancelled:
+        return "cancelled"
+    if errors:
+        return "partially_completed" if completed_count else "failed"
+    return "completed"
+
+
+def _append_history_safely(**record_fields) -> None:
+    """Archive metadata best-effort; archive failure must never change the operation result."""
+    try:
+        append_operation_record(create_history_record(**record_fields))
+    except Exception:
+        logger.exception(
+            "Could not create operation history record; operation result is unchanged."
+        )
 
 
 def build_sort_confirmation_message(path: str, analysis_result: dict | None = None) -> str:
