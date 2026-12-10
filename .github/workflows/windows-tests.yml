@@ -31,6 +31,10 @@ jobs:
       - name: Run tests
         working-directory: SmartSorterPro_v4
         run: python -m pytest -q tests
+      - name: Benchmark synthetic preview table
+        if: github.ref == 'refs/heads/main'
+        working-directory: SmartSorterPro_v4
+        run: python tests/benchmark_virtual_table.py
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build v4 executable and installer
