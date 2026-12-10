@@ -1,7 +1,7 @@
 from gui.views import VIEW_IDS, VIEW_METADATA
 
 
-def test_navigation_exposes_exactly_seven_unique_screens():
+def test_navigation_exposes_eight_unique_screens():
     assert VIEW_IDS == (
         "dashboard",
         "analysis",
@@ -41,7 +41,7 @@ def test_recovery_journal_availability_rejects_symlinks(tmp_path):
 
 
 def test_recovery_journal_availability_accepts_regular_file(tmp_path):
-    from gui.views.history import journal_is_available
+    from gui.views.recovery import journal_is_available
 
     journal = tmp_path / "sort_log.json"
     journal.write_text('{"moves": [], "failed": []}', encoding="utf-8")
