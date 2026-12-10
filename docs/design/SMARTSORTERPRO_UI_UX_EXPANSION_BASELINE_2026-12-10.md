@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-10  
 **Repository:** `tyanda/SmartSorterPro`  
 **Working branch:** `main`  
-**Current HEAD after documentation-only planning commits:** `816f58d1b11b34640e31355337c83ac741941e16`  
+**Current HEAD after documentation-only planning commits:** `1ae333dd341c6d1c93d81309f872212e19a2306f`  
 **Source baseline tested by CI:** `81c906391faf66473d0de952d0a1dc097059c379`  
 **Application:** SmartSorterPro v4, `SmartSorterPro_v4/`  
 **Platform target:** Windows 10/11; CI Python 3.12.10
@@ -141,6 +141,6 @@ Not established by the current CI run:
 
 ## 7. Baseline decision
 
-The source baseline is suitable for beginning implementation planning: Windows CI passed all 171 tests and the current packaging/install workflow. No application source changes are included in this baseline report.
+The source baseline is suitable for beginning implementation planning: Windows CI passed all 171 tests and the current packaging/install workflow. Comparing the tested source commit with current HEAD shows only four documentation-file changes; no application source changed after the successful CI run.
 
 Implementation proceeds by the approved plan, one independently reviewable task at a time. Any regression in path safety, Project Protection, journal integrity, Undo or monitor lifecycle is a stop condition, not a trade-off.
