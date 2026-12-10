@@ -1,5 +1,7 @@
+import logging
 import threading
 from contextlib import contextmanager
+from logging.handlers import RotatingFileHandler
 
 from gui.app import SmartSorterApp
 from gui.services.ui_event_dispatcher import UIEventDispatcher
@@ -647,3 +649,115 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
     assert errors
     assert instances[0].stopped
     assert instances[0].wait is False
+
+
+
+def test_watchdog_monitor_wait_false_stops_observer_without_join(monkeypatch, tmp_path):
+    import monitoring.watchdog_monitor as watchdog_module
+    from monitoring.watchdog_monitor import WatchdogMonitor
+
+    class FakeObserver:
+        def __init__(self):
+            self.handler = None
+            self.started = False
+            self.stopped = False
+            self.join_calls = 0
+        def schedule(self, handler, _path, recursive=False):
+            self.handler = handler
+        def start(self):
+            self.started = True
+        def stop(self):
+            self.stopped = True
+        def join(self, timeout=None):
+            self.join_calls += 1
+        def is_alive(self):
+            return self.started and not self.stopped
+
+    observer = FakeObserver()
+    monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watchdog_module, "Observer", lambda: observer)
+
+    monitor = WatchdogMonitor(lambda _path: None)
+    monitor.start(str(tmp_path))
+    assert observer.started
+    monitor.stop(wait=False)
+
+    assert observer.stopped
+    assert observer.join_calls == 0
+    assert not monitor.is_monitoring
+    assert observer.handler._stopped
+
+
+def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
+    import gui.app as app_module
+
+    logger = logging.getLogger("SmartSorterPro")
+    previous_handlers = list(logger.handlers)
+    for existing in previous_handlers:
+        logger.removeHandler(existing)
+
+    app = MonitorHarness(tmp_path)
+    app._ui_pump_after_id = None
+    app.log_handler = app_module.TextHandler(max_records=1000)
+    app.log_handler.setFormatter(logging.Formatter("%(message)s"))
+    log_path = tmp_path / "app.log"
+    app.file_log_handler = RotatingFileHandler(
+        log_path, maxBytes=100_000, backupCount=1, encoding="utf-8"
+    )
+    app.file_log_handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(app.log_handler)
+    logger.addHandler(app.file_log_handler)
+
+    displayed = []
+    app._append_log_batch = lambda messages: displayed.extend(messages)
+
+    stop_entered = threading.Event()
+    release_stop = threading.Event()
+
+    class LoggingWatchdogMonitor:
+        def __init__(self, callback):
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+        def start(self, _path):
+            self.is_monitoring = True
+        def stop(self):
+            stop_entered.set()
+            assert release_stop.wait(2)
+            logger.warning("final watchdog shutdown diagnostic")
+            self.is_monitoring = False
+
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", LoggingWatchdogMonitor)
+
+    try:
+        SmartSorterApp.toggle_monitoring(app)
+        SmartSorterApp._on_close(app)
+        assert stop_entered.wait(2)
+        assert app.log_handler is not None
+        assert app.file_log_handler is not None
+
+        release_stop.set()
+        for _ in range(100):
+            if app.scheduled:
+                _delay, callback = app.scheduled.pop(0)
+                callback()
+            if app.destroyed:
+                break
+            threading.Event().wait(0.01)
+
+        assert app.destroyed
+        assert "final watchdog shutdown diagnostic" in log_path.read_text(
+            encoding="utf-8"
+        )
+        assert "final watchdog shutdown diagnostic" in displayed
+        assert app.log_handler is None
+        assert app.file_log_handler is None
+    finally:
+        release_stop.set()
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+            if handler not in previous_handlers:
+                handler.close()
+        for handler in previous_handlers:
+            logger.addHandler(handler)
