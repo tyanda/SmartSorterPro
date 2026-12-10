@@ -110,6 +110,8 @@ class FocusManager:
         self.root.bind_all("<Tab>", self._on_tab, add="+")
         self.root.bind_all("<Shift-Tab>", self._on_shift_tab, add="+")
         self.root.bind_all("<ISO_Left_Tab>", self._on_shift_tab, add="+")
+        self.root.bind_all("<Control-Tab>", self._on_control_tab, add="+")
+        self.root.bind_all("<Control-Shift-Tab>", self._on_control_shift_tab, add="+")
         self.root.bind_all("<Map>", self._on_map, add="+")
 
     def refresh(self) -> None:
@@ -309,9 +311,15 @@ class FocusManager:
     def _on_shift_tab(self, _event=None):
         return self._move_focus(reverse=True)
 
-    def _move_focus(self, *, reverse: bool):
+    def _on_control_tab(self, _event=None):
+        return self._move_focus(reverse=False, allow_text=True)
+
+    def _on_control_shift_tab(self, _event=None):
+        return self._move_focus(reverse=True, allow_text=True)
+
+    def _move_focus(self, *, reverse: bool, allow_text: bool = False):
         focused = self._safe_focus_get()
-        if is_text_widget(focused):
+        if is_text_widget(focused) and not allow_text:
             return None
         widgets = self._visible_widgets()
         if not widgets:

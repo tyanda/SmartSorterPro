@@ -140,6 +140,8 @@ def test_tab_does_not_steal_tab_character_from_multiline_text():
 
     assert manager._on_tab() is None
     assert root.focused is text
+    assert manager._on_control_tab() == "break"
+    assert root.focused is button
 
 
 def test_focus_ring_is_visible_and_restores_original_button_style():
@@ -234,3 +236,12 @@ def test_application_shortcuts_are_contextual_and_preserve_text_undo():
     app.focused = CTkButton(None)
     assert SmartSorterApp._handle_ctrl_z(app) == "break"
     assert app.undo_calls == 1
+
+
+
+def test_application_imports_focus_manager_dependencies():
+    import gui.app as app_module
+
+    assert app_module.FocusManager is FocusManager
+    assert callable(app_module.collect_focusable_widgets)
+    assert callable(app_module.is_text_editing_widget)

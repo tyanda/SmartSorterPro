@@ -41,6 +41,9 @@ from gui.views.recovery import RecoveryView
 from gui.views.monitoring import MonitoringView
 from gui.views.settings import SettingsView
 from gui.theme.tokens import COLORS, WINDOW
+from gui.services.focus_manager import (
+    FocusManager, collect_focusable_widgets, is_text_editing_widget,
+)
 from monitoring.poll_monitor import PollMonitor
 from monitoring.watchdog_monitor import WatchdogMonitor
 from monitoring.lifecycle import wait_for_monitor_quiescence
