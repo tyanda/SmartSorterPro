@@ -241,10 +241,10 @@ def _sort_directory_unlocked(
         logger.info("Планирование отменено; неполный план не будет исполнен.")
         return 0, 0, 0, 0
 
-    moved_count = plan.summary.moved
+    preview_moved_count = plan.summary.moved
     error_count = plan.summary.errors
     skipped_count = plan.summary.skipped
-    duplicate_count = plan.summary.quarantined
+    preview_duplicate_count = plan.summary.quarantined
     prefix = "[АНАЛИЗ] " if dry_run else ""
 
     if plan.status == "failed":
@@ -254,9 +254,9 @@ def _sort_directory_unlocked(
         if not silent:
             logger.info(
                 "Анализ завершен: %d обработано, %d дубликатов, %d ошибок, %d пропущено",
-                moved_count, duplicate_count, error_count, skipped_count,
+                preview_moved_count, preview_duplicate_count, error_count, skipped_count,
             )
-        return moved_count, error_count, skipped_count, duplicate_count
+        return preview_moved_count, error_count, skipped_count, preview_duplicate_count
 
     if cancel_flag is not None and cancel_flag.is_set():
         logger.info("Сортировка отменена до публикации журнала; план отброшен.")
