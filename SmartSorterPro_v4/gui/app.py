@@ -584,19 +584,19 @@ class SmartSorterApp(ctk.CTk):
             pending = list(getattr(self, "_pending_watchdog_stops", []))
 
         for monitor, stop_lock in pending:
+            with self._monitor_locks_guard:
+                self._pending_watchdog_stops = [
+                    item for item in self._pending_watchdog_stops
+                    if item[1] is not stop_lock
+                ]
             if not stop_lock.locked():
-                with self._monitor_locks_guard:
-                    self._pending_watchdog_stops = [
-                        item for item in self._pending_watchdog_stops
-                        if item[1] is not stop_lock
-                    ]
                 continue
-            if self._launch_watchdog_finalizer(monitor, stop_lock):
+            if not self._launch_watchdog_finalizer(monitor, stop_lock):
                 with self._monitor_locks_guard:
-                    self._pending_watchdog_stops = [
-                        item for item in self._pending_watchdog_stops
-                        if item[1] is not stop_lock
-                    ]
+                    current = getattr(self, "_pending_watchdog_stops", [])
+                    if not any(item[1] is stop_lock for item in current):
+                        current.append((monitor, stop_lock))
+                    self._pending_watchdog_stops = current
 
     def _stop_monitoring(self) -> None:
         """Cancel the active generation and stop it without blocking the Tk thread."""
