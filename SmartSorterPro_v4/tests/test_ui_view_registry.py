@@ -8,14 +8,15 @@ def test_navigation_exposes_exactly_seven_unique_screens():
         "sorting",
         "protection",
         "history",
+        "recovery",
         "monitoring",
         "settings",
     )
-    assert len(set(VIEW_IDS)) == 7
+    assert len(set(VIEW_IDS)) == 8
 
 
 def test_each_screen_has_label_title_and_description():
-    assert len(VIEW_METADATA) == 7
+    assert len(VIEW_METADATA) == 8
     for view_id, label, title, description in VIEW_METADATA:
         assert view_id
         assert label
@@ -25,7 +26,7 @@ def test_each_screen_has_label_title_and_description():
 
 
 def test_recovery_journal_availability_rejects_symlinks(tmp_path):
-    from gui.views.history import journal_is_available
+    from gui.views.recovery import journal_is_available
 
     target = tmp_path / "outside.json"
     target.write_text('{"moves": [], "failed": []}', encoding="utf-8")
