@@ -134,15 +134,24 @@ class WatchdogMonitor:
             raise NotADirectoryError(path)
         handler = SortEventHandler(self._sort_callback, self._lock, watch_path=path)
         observer = Observer()
-        observer.schedule(handler, path, recursive=False)
+
+        # Publish both objects before scheduling/starting. If Observer.start()
+        # partially starts emitters and then raises, the app's background
+        # finalizer must still be able to reach and stop that partial observer.
+        with self._state_lock:
+            self._event_handler = handler
+            self._observer = observer
+            self._is_monitoring = False
+
         try:
+            observer.schedule(handler, path, recursive=False)
             observer.start()
         except Exception:
             handler.stop()
             raise
-        self._event_handler = handler
-        self._observer = observer
-        self._is_monitoring = True
+
+        with self._state_lock:
+            self._is_monitoring = True
         logger.info("Watchdog мониторинг запущен: %s", path)
 
     def request_stop(self):
