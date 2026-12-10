@@ -376,3 +376,66 @@ def test_drag_drop_is_blocked_while_sorting():
         data = "{C:/new-workspace}"
 
     SmartSorterApp._on_drop(FakeApp(), Event())
+
+
+def test_shutdown_always_destroys_window_when_log_cleanup_fails(monkeypatch):
+    import gui.app as app_module
+
+    isolated_logger = logging.Logger("shutdown-test")
+    isolated_logger.addHandler(logging.NullHandler())
+    monkeypatch.setattr(app_module, "logger", isolated_logger)
+
+    class ExplodingHandler:
+        def __init__(self):
+            self.closed = False
+        def drain(self):
+            raise RuntimeError("simulated drain failure")
+        def close(self):
+            self.closed = True
+            raise RuntimeError("simulated GUI handler close failure")
+
+    class ExplodingFileHandler:
+        def __init__(self):
+            self.closed = False
+            self.flushed = False
+        def flush(self):
+            self.flushed = True
+            raise OSError("simulated disk flush failure")
+        def close(self):
+            self.closed = True
+            raise OSError("simulated file handler close failure")
+
+    class ExplodingDispatcher:
+        def __init__(self):
+            self.closed = False
+        def close(self):
+            self.closed = True
+            raise RuntimeError("simulated dispatcher close failure")
+
+    class FakeApp:
+        def __init__(self):
+            self.current_monitor_event = None
+            self._monitor_locks_guard = threading.Lock()
+            self._retired_monitor_locks = []
+            self.sorting_lock = threading.Lock()
+            self.poll_monitor = None
+            self.watchdog_monitor = None
+            self.log_handler = ExplodingHandler()
+            self.file_log_handler = ExplodingFileHandler()
+            self._ui_event_dispatcher = ExplodingDispatcher()
+            self.destroyed = False
+        def _dispatch_ui_events(self, *, closing=False):
+            pass
+        def destroy(self):
+            self.destroyed = True
+
+    app = FakeApp()
+    SmartSorterApp._finish_close_when_idle(app)
+
+    assert app.log_handler.closed
+    assert app.file_log_handler.flushed
+    assert app.file_log_handler.closed
+    assert app._ui_event_dispatcher.closed
+    assert app.log_handler is None
+    assert app.file_log_handler is None
+    assert app.destroyed
