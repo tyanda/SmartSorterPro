@@ -5,6 +5,7 @@ file-operation orchestration and the existing core-service contracts.
 """
 
 import logging
+from logging.handlers import RotatingFileHandler
 from collections import deque
 import os
 import threading
@@ -33,7 +34,7 @@ from gui.views.monitoring import MonitoringView
 from gui.views.settings import SettingsView
 from gui.theme.tokens import COLORS, WINDOW
 from monitoring.poll_monitor import PollMonitor
-from monitoring.watchdog_monitor import WatchdogMonitor
+from monitoring.watchdog_monitor import WatchdogMonitor, WATCHDOG_AVAILABLE
 from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
@@ -125,6 +126,9 @@ class SmartSorterApp(ctk.CTk):
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.cancel_event = threading.Event()
+        self.current_monitor_event: threading.Event | None = None
+        self._retired_monitor_locks: list = []
+        self._monitor_locks_guard = threading.Lock()
         self._progress_lock = threading.Lock()
         self._pending_progress = None
         self._ui_pump_after_id = None
@@ -142,9 +146,8 @@ class SmartSorterApp(ctk.CTk):
         self._monitor_mode = ""
         self._use_watchdog = False
 
-        self.poll_monitor = PollMonitor(self._auto_sort_callback)
-        self.poll_monitor.set_scheduler(self.after)
-        self.watchdog_monitor = WatchdogMonitor(self._auto_sort_callback)
+        self.poll_monitor = None
+        self.watchdog_monitor = None
 
         self.shell = ApplicationShell(self, self.navigate, get_app_version())
         self.shell.grid(row=0, column=0, sticky="nsew")
@@ -206,13 +209,20 @@ class SmartSorterApp(ctk.CTk):
 
     @property
     def is_monitoring(self) -> bool:
-        return self.poll_monitor.is_monitoring or self.watchdog_monitor.is_monitoring
+        poll_monitor = getattr(self, "poll_monitor", None)
+        watchdog_monitor = getattr(self, "watchdog_monitor", None)
+        return bool(
+            (poll_monitor and poll_monitor.is_monitoring)
+            or (watchdog_monitor and watchdog_monitor.is_monitoring)
+        )
 
     @property
     def monitor_mode_text(self) -> str:
-        if self.watchdog_monitor.is_monitoring:
+        watchdog_monitor = getattr(self, "watchdog_monitor", None)
+        poll_monitor = getattr(self, "poll_monitor", None)
+        if watchdog_monitor and watchdog_monitor.is_monitoring:
             return "Watchdog"
-        if self.poll_monitor.is_monitoring:
+        if poll_monitor and poll_monitor.is_monitoring:
             return "Polling"
         return "не выбран"
 
@@ -228,7 +238,7 @@ class SmartSorterApp(ctk.CTk):
             return "Выберите существующую обычную папку для запуска мониторинга."
         config = self.get_config().get("monitoring", {})
         configured = "Watchdog" if config.get("use_watchdog", False) else "Polling"
-        if configured == "Watchdog" and not self.watchdog_monitor.is_available:
+        if configured == "Watchdog" and not WATCHDOG_AVAILABLE:
             configured = "Polling (Watchdog недоступен)"
         return f"Готов к запуску · настроенный режим: {configured}"
 
@@ -583,18 +593,95 @@ class SmartSorterApp(ctk.CTk):
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
-    def toggle_monitoring(self):
-        """Stop is always available even if the watched path disappeared."""
-        if self.is_monitoring:
-            if self._use_watchdog:
-                self.watchdog_monitor.stop()
-            else:
-                self.poll_monitor.stop()
+    def _remember_monitor_lock(self, monitor) -> None:
+        """Retain a generation's lock while its callback may still be running."""
+        lock = monitor._lock
+        with self._monitor_locks_guard:
+            if all(existing is not lock for existing in self._retired_monitor_locks):
+                self._retired_monitor_locks.append(lock)
+
+    def _prune_retired_monitor_locks(self) -> None:
+        """Drop stopped generations only after their callbacks release the lock."""
+        with self._monitor_locks_guard:
+            self._retired_monitor_locks[:] = [
+                lock for lock in self._retired_monitor_locks if lock.locked()
+            ]
+
+    def _stop_monitoring(self) -> None:
+        """Cancel the active generation and stop it without blocking the Tk thread."""
+        event = self.current_monitor_event
+        if event is not None:
+            event.set()
+        self.current_monitor_event = None
+
+        use_watchdog = self._use_watchdog
+        monitor = self.watchdog_monitor if use_watchdog else self.poll_monitor
+        self.poll_monitor = None
+        self.watchdog_monitor = None
+
+        defer_lock_pruning = False
+        try:
+            if monitor is not None and use_watchdog:
+                # WatchdogMonitor.stop() joins its observer for up to five
+                # seconds. Keep that wait off Tk's main thread and track it
+                # with a lock so shutdown still waits for the stop to finish.
+                stop_lock = threading.Lock()
+                stop_lock.acquire()
+                with self._monitor_locks_guard:
+                    self._retired_monitor_locks.append(stop_lock)
+
+                def stop_watchdog():
+                    try:
+                        monitor.stop()
+                    except Exception:
+                        logger.exception("Ошибка остановки Watchdog")
+                    finally:
+                        # The handler's stopped gate is now closed. Preserve
+                        # its callback lock if a timer callback is still active.
+                        self._prune_retired_monitor_locks()
+                        stop_lock.release()
+
+                worker = threading.Thread(
+                    target=stop_watchdog,
+                    daemon=True,
+                    name="watchdog-stop-worker",
+                )
+                try:
+                    worker.start()
+                    defer_lock_pruning = True
+                except Exception:
+                    # Thread creation can fail under resource pressure. Never
+                    # call stop() with its default join on Tk's main thread.
+                    # Request observer shutdown without waiting; watchdog's
+                    # observer is daemonized and will exit asynchronously.
+                    logger.exception("Не удалось запустить фоновую остановку Watchdog")
+                    try:
+                        monitor.stop(wait=False)
+                    except Exception:
+                        logger.exception("Не удалось запросить остановку Watchdog")
+                    finally:
+                        stop_lock.release()
+            elif monitor is not None:
+                monitor.stop()
+        except Exception:
+            logger.exception("Ошибка остановки автоматического мониторинга")
+        finally:
             self._monitor_path = ""
+            self._monitor_mode = ""
+            self._use_watchdog = False
+            if not defer_lock_pruning:
+                self._prune_retired_monitor_locks()
+
+    def toggle_monitoring(self):
+        """Start or stop one isolated monitor generation."""
+        if self.is_monitoring:
+            self._stop_monitoring()
             logger.info("Автоматический мониторинг остановлен.")
             self.refresh_views()
             return
 
+        if getattr(self, "_closing", False):
+            return
         path = self._validate_operation_path()
         if path is None:
             return
@@ -602,30 +689,72 @@ class SmartSorterApp(ctk.CTk):
             messagebox.showwarning("Операция занята", "Дождитесь завершения текущей операции.")
             return
 
+        event = threading.Event()
+
+        def callback_with_event(callback_path: str, run_event=event):
+            self._auto_sort_callback(callback_path, run_event)
+
+        monitor = None
         try:
             config = self.get_config()
             monitoring = config.get("monitoring", {})
             use_watchdog = bool(monitoring.get("use_watchdog", False))
-            if use_watchdog and self.watchdog_monitor.is_available:
-                self.watchdog_monitor.start(path)
+
+            if use_watchdog and WATCHDOG_AVAILABLE:
+                monitor = WatchdogMonitor(callback_with_event)
+                self.watchdog_monitor = monitor
+                self.poll_monitor = None
                 self._use_watchdog = True
                 self._monitor_mode = "Watchdog"
             else:
-                interval = monitoring.get("poll_interval_ms", 5000)
-                self.poll_monitor.start(path, interval)
+                monitor = PollMonitor(callback_with_event)
+                monitor.set_scheduler(self.after)
+                self.poll_monitor = monitor
+                self.watchdog_monitor = None
                 self._use_watchdog = False
                 self._monitor_mode = "Polling"
+
+            self.current_monitor_event = event
             self._monitor_path = path
+            self._remember_monitor_lock(monitor)
+
+            if self._use_watchdog:
+                monitor.start(path)
+            else:
+                interval = monitoring.get("poll_interval_ms", 5000)
+                monitor.start(path, interval)
+
             logger.info("Мониторинг запущен: %s (%s)", path, self._monitor_mode)
         except Exception as exc:
+            event.set()
+            if monitor is not None:
+                try:
+                    if self._use_watchdog:
+                        # Startup cleanup runs on the Tk thread too. A failed
+                        # Observer.start() must never make that path join().
+                        monitor.stop(wait=False)
+                    else:
+                        monitor.stop()
+                except Exception:
+                    logger.exception("Ошибка очистки неудачного запуска мониторинга")
+            self.current_monitor_event = None
+            self.poll_monitor = None
+            self.watchdog_monitor = None
+            self._monitor_path = ""
+            self._monitor_mode = ""
+            self._use_watchdog = False
+            self._prune_retired_monitor_locks()
             logger.exception("Не удалось изменить состояние мониторинга")
             messagebox.showerror("Ошибка мониторинга", str(exc))
         self.refresh_views()
 
-    def _auto_sort_callback(self, path: str):
-        """Callback для мониторинга; core lock сериализует файловые операции."""
+    def _auto_sort_callback(self, path: str, cancel_event: threading.Event):
+        """Run auto-sort with the cancellation token captured by its monitor generation."""
+        if cancel_event is None:
+            logger.warning("Автоматическая сортировка пропущена: отсутствует cancellation Event")
+            return
         try:
-            sort_directory(path, silent=True, dry_run=False, cancel_flag=self.cancel_event)
+            sort_directory(path, silent=True, dry_run=False, cancel_flag=cancel_event)
         except Exception:
             logger.exception("Ошибка автоматической сортировки")
 
@@ -663,12 +792,38 @@ class SmartSorterApp(ctk.CTk):
 
     def _setup_logging(self):
         logger.setLevel(logging.INFO)
+        formatter = logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
         self.log_handler = TextHandler(max_records=1000)
         self.log_handler.setLevel(logging.INFO)
-        self.log_handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
-        )
+        self.log_handler.setFormatter(formatter)
         logger.addHandler(self.log_handler)
+
+        # Keep a durable diagnostic sink independent of the GUI's in-memory
+        # buffer. This preserves final monitor/shutdown warnings after the
+        # window and its widgets have been destroyed.
+        self.file_log_handler = None
+        app_data = os.environ.get("APPDATA") or os.path.expanduser("~")
+        log_dir = os.path.join(app_data, "SmartSorterPro", "logs")
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            file_handler = RotatingFileHandler(
+                os.path.join(log_dir, "app.log"),
+                maxBytes=1_000_000,
+                backupCount=3,
+                encoding="utf-8",
+            )
+            file_handler.setLevel(logging.INFO)
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+            self.file_log_handler = file_handler
+        except OSError:
+            # Logging must not prevent the application from starting if the
+            # user's profile directory is unavailable or read-only.
+            logger.exception("Не удалось включить файловый журнал приложения")
 
     def _append_log_batch(self, messages: list[str]):
         if messages:
@@ -737,31 +892,65 @@ class SmartSorterApp(ctk.CTk):
                 pass
             self._ui_pump_after_id = None
         self.cancel_event.set()
-        try:
-            self.poll_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Polling при закрытии")
-        try:
-            self.watchdog_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Watchdog при закрытии")
-        handler = getattr(self, "log_handler", None)
-        if handler:
-            logger.removeHandler(handler)
-            handler.close()
+        self._stop_monitoring()
+        # Keep the GUI log handler attached until every monitor generation
+        # and the asynchronous Watchdog stop worker have finished. Otherwise
+        # their final warnings/exceptions are silently lost during shutdown.
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
+        event = getattr(self, "current_monitor_event", None)
+        if event is not None:
+            event.set()
+
         dispatcher = getattr(self, "_ui_event_dispatcher", None)
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
-        if (
-            self.sorting_lock.locked()
-            or self.poll_monitor._lock.locked()
-            or self.watchdog_monitor._lock.locked()
-        ):
+
+        lock_guard = getattr(self, "_monitor_locks_guard", None)
+        if lock_guard is not None:
+            with lock_guard:
+                locks = list(self._retired_monitor_locks)
+        else:
+            locks = list(getattr(self, "_retired_monitor_locks", ()))
+
+        for monitor_name in ("poll_monitor", "watchdog_monitor"):
+            monitor = getattr(self, monitor_name, None)
+            lock = getattr(monitor, "_lock", None)
+            if lock is not None and all(existing is not lock for existing in locks):
+                locks.append(lock)
+
+        if self.sorting_lock.locked() or any(lock.locked() for lock in locks):
             self.after(100, self._finish_close_when_idle)
             return
+
+        prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
+        if callable(prune_locks):
+            prune_locks()
+
+        # All tracked monitor callbacks and stop workers are now idle. Flush
+        # their final records before detaching/closing the in-memory handler.
+        handler = getattr(self, "log_handler", None)
+        if handler is not None:
+            messages = handler.drain()
+            if messages:
+                try:
+                    self._append_log_batch(messages)
+                except tk.TclError:
+                    # The durable file handler below remains the source of
+                    # truth if Tk has already begun tearing down its widgets.
+                    pass
+            logger.removeHandler(handler)
+            handler.close()
+            self.log_handler = None
+
+        file_handler = getattr(self, "file_log_handler", None)
+        if file_handler is not None:
+            file_handler.flush()
+            logger.removeHandler(file_handler)
+            file_handler.close()
+            self.file_log_handler = None
+
         if dispatcher is not None:
             dispatcher.close()
         self.destroy()

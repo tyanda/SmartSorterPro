@@ -143,7 +143,12 @@ class WatchdogMonitor:
         self._is_monitoring = True
         logger.info("Watchdog мониторинг запущен: %s", path)
 
-    def stop(self):
+    def stop(self, *, wait: bool = True):
+        """Request observer shutdown; optionally wait for its thread to exit.
+
+        wait=False is reserved for emergency callers (notably the Tk thread
+        when a helper thread cannot be created). It never joins the observer.
+        """
         self._is_monitoring = False
         handler, observer = self._event_handler, self._observer
         self._event_handler = None
@@ -153,9 +158,10 @@ class WatchdogMonitor:
         if observer:
             try:
                 observer.stop()
-                observer.join(timeout=5)
-                if observer.is_alive():
-                    logger.warning("Поток watchdog не завершился за 5 секунд")
+                if wait:
+                    observer.join(timeout=5)
+                    if observer.is_alive():
+                        logger.warning("Поток watchdog не завершился за 5 секунд")
             except Exception:
                 logger.exception("Ошибка при остановке watchdog")
         logger.info("Watchdog мониторинг остановлен.")

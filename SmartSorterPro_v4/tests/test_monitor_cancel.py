@@ -1,0 +1,746 @@
+import logging
+import threading
+from contextlib import contextmanager
+
+from gui.app import SmartSorterApp
+from gui.services.ui_event_dispatcher import UIEventDispatcher
+from monitoring.poll_monitor import PollMonitor
+
+
+class MonitorHarness:
+    """Headless harness that exercises the application's real lifecycle methods."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self.cancel_event = threading.Event()
+        self.current_monitor_event = None
+        self._retired_monitor_locks = []
+        self._monitor_locks_guard = threading.Lock()
+        self._closing = False
+        self.sorting_in_progress = False
+        self.sorting_lock = threading.Lock()
+        self.operation_state = "Idle"
+        # Mirror the app property used by the manual-sort confirmation path.
+        self.last_analysis_for_selected_path = None
+        self._monitor_path = ""
+        self._monitor_mode = ""
+        self._use_watchdog = False
+        self.poll_monitor = None
+        self.watchdog_monitor = None
+        self.config = {
+            "monitoring": {"use_watchdog": False, "poll_interval_ms": 5000}
+        }
+        self.scheduled = []
+        self.cancelled_jobs = []
+        self.destroyed = False
+        self.controls_state = "normal"
+        self._progress_lock = threading.Lock()
+        self._pending_progress = None
+        self._ui_event_dispatcher = UIEventDispatcher()
+        self.progress_bar = type(
+            "ProgressBar",
+            (),
+            {
+                "stop": lambda _self: None,
+                "configure": lambda _self, **_kwargs: None,
+                "set": lambda _self, _value: None,
+            },
+        )()
+        self.worker = None
+
+    @property
+    def is_monitoring(self):
+        return SmartSorterApp.is_monitoring.fget(self)
+
+    def _validate_operation_path(self):
+        return self.path
+
+    def get_config(self):
+        return self.config
+
+    def after(self, delay, callback):
+        self.scheduled.append((delay, callback))
+        return len(self.scheduled)
+
+    def refresh_views(self):
+        pass
+
+    def _remember_monitor_lock(self, monitor):
+        return SmartSorterApp._remember_monitor_lock(self, monitor)
+
+    def _prune_retired_monitor_locks(self):
+        return SmartSorterApp._prune_retired_monitor_locks(self)
+
+    def _stop_monitoring(self):
+        return SmartSorterApp._stop_monitoring(self)
+
+    def _auto_sort_callback(self, path, cancel_event):
+        return SmartSorterApp._auto_sort_callback(self, path, cancel_event)
+
+    def _try_acquire_sort_lock(self):
+        return SmartSorterApp._try_acquire_sort_lock(self)
+
+    def _release_sort_lock(self):
+        return SmartSorterApp._release_sort_lock(self)
+
+    def set_gui_state(self, state):
+        return SmartSorterApp.set_gui_state(self, state)
+
+    def _run_sorting(self, path, dry_run):
+        return SmartSorterApp._run_sorting(self, path, dry_run)
+
+    def _queue_progress_update(self, value):
+        return SmartSorterApp._queue_progress_update(self, value)
+
+    def _start_worker(self, target, args):
+        self.worker = threading.Thread(target=target, args=args, daemon=False)
+        self.worker.start()
+        return True
+
+    def after_cancel(self, job):
+        self.cancelled_jobs.append(job)
+
+    def _dispatch_ui_events(self, *, closing=False):
+        return SmartSorterApp._dispatch_ui_events(self, closing=closing)
+
+    def _finish_close_when_idle(self):
+        return SmartSorterApp._finish_close_when_idle(self)
+
+    def destroy(self):
+        self.destroyed = True
+
+
+def _start(app):
+    SmartSorterApp.toggle_monitoring(app)
+    assert app.is_monitoring
+    assert app.current_monitor_event is not None
+    return app.poll_monitor
+
+
+def _stop(app):
+    SmartSorterApp.toggle_monitoring(app)
+    assert not app.is_monitoring
+
+
+def test_manual_cancel_event_is_independent_of_monitor_generation(tmp_path):
+    app = MonitorHarness(tmp_path)
+    app.sorting_in_progress = True
+    app.operation_state = "Sorting"
+
+    SmartSorterApp.cancel_sorting(app)
+
+    assert app.cancel_event.is_set()
+    assert app.current_monitor_event is None
+
+
+def test_cancelled_manual_operation_does_not_cancel_auto_sort(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    app = MonitorHarness(tmp_path)
+    manual_entered = threading.Event()
+    manual_cancelled = threading.Event()
+    auto_events = []
+
+    def controlled_sort(_path, **kwargs):
+        cancel_flag = kwargs["cancel_flag"]
+        if cancel_flag is app.cancel_event:
+            manual_entered.set()
+            if cancel_flag.wait(2):
+                manual_cancelled.set()
+        else:
+            auto_events.append(cancel_flag)
+        return 0, 0, 0, 0
+
+    monkeypatch.setattr(app_module, "save_last_directory", lambda _path: None)
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *args, **kwargs: True)
+    monkeypatch.setattr(app_module, "sort_directory", controlled_sort)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+
+    # Exercise the real manual-operation start and cancellation methods.
+    SmartSorterApp.start_sorting_thread(app)
+    assert manual_entered.wait(2)
+    SmartSorterApp.cancel_sorting(app)
+    app.worker.join(2)
+
+    assert not app.worker.is_alive()
+    assert manual_cancelled.is_set()
+    assert app.cancel_event.is_set()
+
+    # The manual worker has completed; release its UI-owned operation lock.
+    SmartSorterApp._release_sort_lock(app)
+    monitor = _start(app)
+    monitor._sort_callback(app.path)
+
+    assert len(auto_events) == 1
+    assert auto_events[0] is app.current_monitor_event
+    assert auto_events[0] is not app.cancel_event
+    assert not auto_events[0].is_set()
+
+    _stop(app)
+
+
+
+def test_watchdog_generation_uses_its_own_cancellation_event(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    class FakeWatchdogMonitor:
+        def __init__(self, callback):
+            self._sort_callback = callback
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+            self.is_available = True
+
+        def start(self, _path):
+            self.is_monitoring = True
+
+        def stop(self):
+            self.is_monitoring = False
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", FakeWatchdogMonitor)
+
+    received = []
+    monkeypatch.setattr(
+        app_module,
+        "sort_directory",
+        lambda *args, **kwargs: received.append(kwargs["cancel_flag"]),
+    )
+
+    SmartSorterApp.toggle_monitoring(app)
+    event = app.current_monitor_event
+    assert app.watchdog_monitor.is_monitoring
+    assert app.poll_monitor is None
+
+    app.watchdog_monitor._sort_callback(app.path)
+
+    assert received == [event]
+    assert not event.is_set()
+
+    _stop(app)
+    assert event.is_set()
+
+def test_watchdog_stop_is_async_and_shutdown_waits_for_it(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    stop_entered = threading.Event()
+    release_stop = threading.Event()
+    stop_finished = threading.Event()
+
+    class SlowWatchdogMonitor:
+        def __init__(self, callback):
+            self._sort_callback = callback
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+            self.is_available = True
+
+        def start(self, _path):
+            self.is_monitoring = True
+
+        def stop(self):
+            stop_entered.set()
+            assert release_stop.wait(2)
+            self.is_monitoring = False
+            stop_finished.set()
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    app._ui_pump_after_id = None
+    app.log_handler = None
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", SlowWatchdogMonitor)
+
+    SmartSorterApp.toggle_monitoring(app)
+    event = app.current_monitor_event
+    monitor = app.watchdog_monitor
+
+    # Stop returns to the caller while the deliberately blocked observer stop
+    # runs in a worker, rather than freezing the Tk/main thread.
+    SmartSorterApp.toggle_monitoring(app)
+    assert event.is_set()
+    assert app.watchdog_monitor is None
+    assert stop_entered.wait(1)
+
+    stop_lock = next(
+        lock for lock in app._retired_monitor_locks if lock is not monitor._lock
+    )
+    assert stop_lock.locked()
+
+    SmartSorterApp._on_close(app)
+    assert not app.destroyed
+    assert len(app.scheduled) == 1
+
+    release_stop.set()
+    assert stop_finished.wait(2)
+    assert stop_lock.acquire(timeout=2)
+    stop_lock.release()
+
+    _delay, retry = app.scheduled.pop(0)
+    retry()
+    assert app.destroyed
+
+
+def test_stopping_monitor_cancels_in_flight_auto_sort(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
+
+    entered = threading.Event()
+    cancelled = threading.Event()
+
+    def blocked_sort(*_args, **kwargs):
+        entered.set()
+        if kwargs["cancel_flag"].wait(2):
+            cancelled.set()
+
+    monkeypatch.setattr(app_module, "sort_directory", blocked_sort)
+    monitor = _start(app)
+    run_event = app.current_monitor_event
+
+    worker = threading.Thread(target=monitor._try_sort, args=(app.path,))
+    worker.start()
+    assert entered.wait(2)
+
+    _stop(app)
+    worker.join(2)
+
+    assert not worker.is_alive()
+    assert run_event.is_set()
+    assert cancelled.is_set()
+    assert not monitor._lock.locked()
+
+
+def test_restart_uses_new_event_and_retains_busy_old_generation_lock(
+    monkeypatch, tmp_path
+):
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+
+    first_monitor = _start(app)
+    event_1 = app.current_monitor_event
+    lock_1 = first_monitor._lock
+    lock_1.acquire()
+
+    _stop(app)
+    second_monitor = _start(app)
+    event_2 = app.current_monitor_event
+    lock_2 = second_monitor._lock
+
+    assert event_1.is_set()
+    assert not event_2.is_set()
+    assert event_1 is not event_2
+    assert lock_1 in app._retired_monitor_locks
+    assert lock_2 in app._retired_monitor_locks
+
+    lock_1.release()
+    _stop(app)
+
+
+def test_shutdown_waits_for_locks_from_retired_monitor_generations(
+    monkeypatch, tmp_path
+):
+    app = MonitorHarness(tmp_path)
+    app._ui_pump_after_id = None
+    app.log_handler = None
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+
+    first_monitor = _start(app)
+    lock_1 = first_monitor._lock
+    lock_1.acquire()
+    _stop(app)
+
+    second_monitor = _start(app)
+    event_2 = app.current_monitor_event
+    lock_2 = second_monitor._lock
+
+    SmartSorterApp._on_close(app)
+
+    assert app._closing
+    assert app.cancel_event.is_set()
+    assert event_2.is_set()
+    assert not app.destroyed
+    assert len(app.scheduled) == 1
+    assert lock_1 in app._retired_monitor_locks
+    assert lock_2 not in app._retired_monitor_locks
+
+    lock_1.release()
+    _delay, retry = app.scheduled.pop(0)
+    retry()
+
+    assert app.destroyed
+
+
+def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
+    monkeypatch, tmp_path
+):
+    import gui.app as app_module
+    from core import sorter
+    import core.operation_lock as operation_lock
+
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
+
+    old_started = threading.Event()
+    old_cancelled = threading.Event()
+    old_finished = threading.Event()
+    allow_old_finish = threading.Event()
+    new_attempted = threading.Event()
+    new_lock_confirmed_busy = threading.Event()
+    new_started = threading.Event()
+
+    calls = []
+    calls_lock = threading.Lock()
+    order = []
+    order_lock = threading.Lock()
+    def record_order(value):
+        with order_lock:
+            order.append(value)
+    worker_errors = []
+    second_event = None
+    real_sort_directory = app_module.sort_directory
+    real_lock = operation_lock._FILESYSTEM_OPERATION_LOCK
+
+    class ObservedFilesystemLock:
+        def __enter__(self):
+            if threading.current_thread().name == "new-monitor-generation":
+                # A non-blocking probe proves the old generation still owns
+                # the actual process-wide lock before this thread blocks.
+                if real_lock.acquire(blocking=False):
+                    real_lock.release()
+                    raise AssertionError("filesystem lock was unexpectedly free")
+                new_lock_confirmed_busy.set()
+            real_lock.acquire()
+            if threading.current_thread().name == "new-monitor-generation":
+                record_order("new_enter")
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            real_lock.release()
+            return False
+
+    def controlled_sort_unlocked(_path, **kwargs):
+        cancel_flag = kwargs["cancel_flag"]
+        with calls_lock:
+            calls.append(cancel_flag)
+            call_number = len(calls)
+
+        if call_number == 1:
+            record_order("old_enter")
+            old_started.set()
+            if not cancel_flag.wait(2):
+                worker_errors.append("old generation did not receive cancellation")
+            old_cancelled.set()
+            if not allow_old_finish.wait(2):
+                worker_errors.append("old generation was not released")
+            record_order("old_exit")
+            old_finished.set()
+        elif call_number == 2:
+            new_started.set()
+        else:
+            worker_errors.append(f"unexpected sort call number: {call_number}")
+
+        return 0, 0, 0, 0
+
+    def tracked_sort_directory(path, **kwargs):
+        if kwargs.get("cancel_flag") is second_event:
+            new_attempted.set()
+        return real_sort_directory(path, **kwargs)
+
+    # Keep the real sort_directory wrapper and its filesystem_operation lock.
+    # Only replace the unlocked filesystem implementation used underneath it.
+    monkeypatch.setattr(sorter, "_sort_directory_unlocked", controlled_sort_unlocked)
+    monkeypatch.setattr(operation_lock, "_FILESYSTEM_OPERATION_LOCK", ObservedFilesystemLock())
+    monkeypatch.setattr(app_module, "sort_directory", tracked_sort_directory)
+
+    old_monitor = _start(app)
+    first_event = app.current_monitor_event
+    old_worker = threading.Thread(
+        target=old_monitor._sort_callback, args=(app.path,)
+    )
+    new_worker = None
+
+    try:
+        old_worker.start()
+        assert old_started.wait(2), "old generation did not enter sorting"
+
+        _stop(app)
+        new_monitor = _start(app)
+        second_event = app.current_monitor_event
+        assert second_event is not None
+        assert first_event is not second_event
+
+        new_worker = threading.Thread(
+            target=new_monitor._sort_callback,
+            args=(app.path,),
+            name="new-monitor-generation",
+        )
+        new_worker.start()
+
+        # The new callback reaches the real serialization wrapper while the
+        # cancelled old operation still owns filesystem_operation().
+        assert new_attempted.wait(2), "new generation did not attempt sorting"
+        assert new_lock_confirmed_busy.wait(2), (
+            "new generation did not prove the real filesystem lock was held"
+        )
+        assert old_cancelled.wait(2), "old generation did not observe cancellation"
+
+        allow_old_finish.set()
+        assert old_finished.wait(2), "old generation did not finish"
+        assert new_started.wait(2), "new generation did not enter sorting"
+
+        old_worker.join(2)
+        new_worker.join(2)
+
+        assert not old_worker.is_alive(), "old worker did not terminate"
+        assert not new_worker.is_alive(), "new worker did not terminate"
+        assert len(calls) == 2, f"expected two sort calls, received {len(calls)}"
+        assert calls[0] is first_event
+        assert calls[1] is second_event
+        assert first_event.is_set()
+        assert not second_event.is_set()
+        assert worker_errors == []
+        assert order == ["old_enter", "old_exit", "new_enter"], (
+            f"filesystem operation order was not serialized: {order}"
+        )
+    finally:
+        allow_old_finish.set()
+        first_event.set()
+        if app.is_monitoring:
+            _stop(app)
+        if old_worker.ident is not None:
+            old_worker.join(2)
+        if new_worker is not None and new_worker.ident is not None:
+            new_worker.join(2)
+
+
+
+
+def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    stopped_with_wait = []
+    class FakeWatchdogMonitor:
+        def __init__(self, callback):
+            self._lock = threading.Lock()
+            self.is_monitoring = True
+        def start(self, _path):
+            pass
+        def stop(self, *, wait=True):
+            stopped_with_wait.append(wait)
+            self.is_monitoring = False
+
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", FakeWatchdogMonitor)
+
+    real_start = threading.Thread.start
+    def fail_stop_worker(thread):
+        if thread.name == "watchdog-stop-worker":
+            raise RuntimeError("simulated thread resource exhaustion")
+        return real_start(thread)
+    monkeypatch.setattr(threading.Thread, "start", fail_stop_worker)
+
+    SmartSorterApp.toggle_monitoring(app)
+    SmartSorterApp.toggle_monitoring(app)
+
+    assert stopped_with_wait == [False]
+    assert app.current_monitor_event is None
+    assert app._retired_monitor_locks == []
+
+
+def test_polling_stop_cancels_real_scheduled_job(tmp_path, monkeypatch):
+    scheduled = {}
+    cancelled = []
+    def after(_delay, callback):
+        scheduled["callback"] = callback
+        return "poll-job-1"
+    def after_cancel(job):
+        cancelled.append(job)
+
+    monitor = PollMonitor(lambda _path: None)
+    monitor.set_scheduler(after, after_cancel)
+    monkeypatch.setattr(monitor, "_try_sort", lambda _path: None)
+    monitor.start(str(tmp_path), 250)
+
+    assert "callback" in scheduled
+    monitor.stop()
+    assert cancelled == ["poll-job-1"]
+    assert not monitor.is_monitoring
+
+
+def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
+    import gui.app as app_module
+
+    class FailingWatchdogMonitor:
+        def __init__(self, callback):
+            self.callback = callback
+            self._lock = threading.Lock()
+            self.stopped = False
+        def start(self, _path):
+            raise RuntimeError("simulated observer startup failure")
+        def stop(self, *, wait=True):
+            self.stopped = True
+            self.wait = wait
+
+    instances = []
+    app = MonitorHarness(tmp_path)
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(
+        app_module,
+        "WatchdogMonitor",
+        lambda callback: instances.append(FailingWatchdogMonitor(callback)) or instances[-1],
+    )
+    errors = []
+    monkeypatch.setattr(app_module.messagebox, "showerror",
+                        lambda *args: errors.append(args))
+
+    SmartSorterApp.toggle_monitoring(app)
+
+    assert app.current_monitor_event is None
+    assert app.poll_monitor is None
+    assert app.watchdog_monitor is None
+    assert not app.is_monitoring
+    assert errors
+    assert instances[0].stopped
+    assert instances[0].wait is False
+    failed_generation_event = instances[0].callback.__defaults__[0]
+    assert failed_generation_event.is_set()
+
+
+
+def test_watchdog_monitor_wait_false_stops_observer_without_join(monkeypatch, tmp_path):
+    import monitoring.watchdog_monitor as watchdog_module
+    from monitoring.watchdog_monitor import WatchdogMonitor
+
+    class FakeObserver:
+        def __init__(self):
+            self.handler = None
+            self.started = False
+            self.stopped = False
+            self.join_calls = 0
+        def schedule(self, handler, _path, recursive=False):
+            self.handler = handler
+        def start(self):
+            self.started = True
+        def stop(self):
+            self.stopped = True
+        def join(self, timeout=None):
+            self.join_calls += 1
+        def is_alive(self):
+            return self.started and not self.stopped
+
+    observer = FakeObserver()
+    monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watchdog_module, "Observer", lambda: observer)
+
+    monitor = WatchdogMonitor(lambda _path: None)
+    monitor.start(str(tmp_path))
+    assert observer.started
+    monitor.stop(wait=False)
+
+    assert observer.stopped
+    assert observer.join_calls == 0
+    assert not monitor.is_monitoring
+    assert observer.handler._stopped
+
+
+def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
+    import gui.app as app_module
+
+    logger = logging.getLogger("SmartSorterPro")
+    previous_handlers = list(logger.handlers)
+    for existing in previous_handlers:
+        logger.removeHandler(existing)
+
+    app = MonitorHarness(tmp_path)
+    app._ui_pump_after_id = None
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    SmartSorterApp._setup_logging(app)
+    log_path = tmp_path / "SmartSorterPro" / "logs" / "app.log"
+
+    displayed = []
+    app._append_log_batch = lambda messages: displayed.extend(messages)
+
+    stop_entered = threading.Event()
+    release_stop = threading.Event()
+
+    class LoggingWatchdogMonitor:
+        def __init__(self, callback):
+            self._lock = threading.Lock()
+            self.is_monitoring = False
+        def start(self, _path):
+            self.is_monitoring = True
+        def stop(self):
+            stop_entered.set()
+            assert release_stop.wait(2)
+            logger.warning("final watchdog shutdown diagnostic")
+            self.is_monitoring = False
+
+    app.config["monitoring"]["use_watchdog"] = True
+    monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(app_module, "WatchdogMonitor", LoggingWatchdogMonitor)
+
+    try:
+        SmartSorterApp.toggle_monitoring(app)
+        SmartSorterApp._on_close(app)
+        assert stop_entered.wait(2)
+        assert app.log_handler is not None
+        assert app.file_log_handler is not None
+
+        release_stop.set()
+        for _ in range(100):
+            if app.scheduled:
+                _delay, callback = app.scheduled.pop(0)
+                callback()
+            if app.destroyed:
+                break
+            threading.Event().wait(0.01)
+
+        assert app.destroyed
+        assert "final watchdog shutdown diagnostic" in log_path.read_text(
+            encoding="utf-8"
+        )
+        assert any("final watchdog shutdown diagnostic" in message for message in displayed)
+        assert app.log_handler is None
+        assert app.file_log_handler is None
+    finally:
+        release_stop.set()
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+            if handler not in previous_handlers:
+                handler.close()
+        for handler in previous_handlers:
+            logger.addHandler(handler)
+
+
+
+def test_app_polling_stop_cancels_scheduled_callback(tmp_path, monkeypatch):
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
+    monkeypatch.setattr(PollMonitor, "_try_sort", lambda _self, _path: None)
+
+    monitor = _start(app)
+    assert app.scheduled
+    scheduled_job_id = len(app.scheduled)
+
+    _stop(app)
+
+    assert app.cancelled_jobs == [scheduled_job_id]
+    assert not monitor.is_monitoring
+
+
+def test_repeated_polling_stop_start_prunes_generation_locks(tmp_path, monkeypatch):
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+
+    for _ in range(5):
+        monitor = _start(app)
+        assert monitor._lock in app._retired_monitor_locks
+        _stop(app)
+        assert app._retired_monitor_locks == []
