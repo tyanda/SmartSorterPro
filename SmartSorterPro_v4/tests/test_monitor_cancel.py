@@ -1,4 +1,5 @@
 import threading
+from contextlib import contextmanager
 
 from gui.app import SmartSorterApp
 from gui.services.ui_event_dispatcher import UIEventDispatcher
@@ -437,6 +438,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     real_sort_directory = app_module.sort_directory
     real_filesystem_operation = sorter.filesystem_operation
 
+    @contextmanager
     def observed_filesystem_operation():
         if threading.current_thread().name == "new-monitor-generation":
             # Signal from inside the actual serialization boundary, immediately
