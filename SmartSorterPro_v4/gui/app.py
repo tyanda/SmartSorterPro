@@ -89,6 +89,9 @@ class SmartSorterApp(ctk.CTk):
         self.minsize(WINDOW["min_width"], WINDOW["min_height"])
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._closing = False
+        self._close_poll_after_id = None
+        self._close_started_at = None
+        self._close_warning_shown = False
 
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
@@ -520,21 +523,30 @@ class SmartSorterApp(ctk.CTk):
                 lock for lock in self._retired_monitor_locks if lock.locked()
             ]
 
-    def _start_watchdog_finalizer(self, monitor) -> bool:
-        """Finalize a requested Watchdog stop on a worker, never on Tk."""
-        stop_lock = threading.Lock()
-        stop_lock.acquire()
-        with self._monitor_locks_guard:
-            self._retired_monitor_locks.append(stop_lock)
-
+    def _launch_watchdog_finalizer(self, monitor, stop_lock) -> bool:
+        """Start one worker for an already registered Watchdog stop lock."""
         def finalize_watchdog():
             try:
-                monitor.stop(wait=True)
+                completed = monitor.stop(wait=True)
             except Exception:
                 logger.exception("Ошибка финализации Watchdog")
-            finally:
-                self._prune_retired_monitor_locks()
-                stop_lock.release()
+                completed = False
+
+            # A false result means Observer is still alive or its state could
+            # not be verified. Keep the lock and monitor reachable for retry.
+            if completed is False:
+                with self._monitor_locks_guard:
+                    pending = getattr(self, "_pending_watchdog_stops", [])
+                    if not any(item[1] is stop_lock for item in pending):
+                        pending.append((monitor, stop_lock))
+                    self._pending_watchdog_stops = pending
+                logger.warning(
+                    "Watchdog ещё работает; финализация будет повторена при закрытии."
+                )
+                return
+
+            self._prune_retired_monitor_locks()
+            stop_lock.release()
 
         worker = threading.Thread(
             target=finalize_watchdog,
@@ -544,17 +556,47 @@ class SmartSorterApp(ctk.CTk):
         try:
             worker.start()
         except Exception:
-            # Do not fall back to observer.stop() on the Tk thread. Keep the
-            # stop lock acquired: shutdown must not destroy the window while
-            # the Observer may still own emitter threads.
             logger.exception("Не удалось запустить фоновую финализацию Watchdog")
-            with self._monitor_locks_guard:
-                self._pending_watchdog_stops = getattr(
-                    self, "_pending_watchdog_stops", []
-                )
-                self._pending_watchdog_stops.append((monitor, stop_lock))
             return False
         return True
+
+    def _start_watchdog_finalizer(self, monitor) -> bool:
+        """Finalize a requested Watchdog stop on a worker, never on Tk."""
+        stop_lock = threading.Lock()
+        stop_lock.acquire()
+        with self._monitor_locks_guard:
+            self._retired_monitor_locks.append(stop_lock)
+
+        if self._launch_watchdog_finalizer(monitor, stop_lock):
+            return True
+
+        # Do not fall back to observer.stop() on the Tk thread. Keep the stop
+        # lock acquired so shutdown cannot destroy the window prematurely.
+        with self._monitor_locks_guard:
+            pending = getattr(self, "_pending_watchdog_stops", [])
+            pending.append((monitor, stop_lock))
+            self._pending_watchdog_stops = pending
+        return False
+
+    def _retry_pending_watchdog_stops(self) -> None:
+        """Retry workers that could not start or whose Observer stayed alive."""
+        with self._monitor_locks_guard:
+            pending = list(getattr(self, "_pending_watchdog_stops", []))
+
+        for monitor, stop_lock in pending:
+            if not stop_lock.locked():
+                with self._monitor_locks_guard:
+                    self._pending_watchdog_stops = [
+                        item for item in self._pending_watchdog_stops
+                        if item[1] is not stop_lock
+                    ]
+                continue
+            if self._launch_watchdog_finalizer(monitor, stop_lock):
+                with self._monitor_locks_guard:
+                    self._pending_watchdog_stops = [
+                        item for item in self._pending_watchdog_stops
+                        if item[1] is not stop_lock
+                    ]
 
     def _stop_monitoring(self) -> None:
         """Cancel the active generation and stop it without blocking the Tk thread."""
@@ -794,10 +836,27 @@ class SmartSorterApp(ctk.CTk):
             except Exception:
                 logger.exception("Ошибка обработки UI-события: %s", event.name)
 
+    def _schedule_close_poll(self, delay_ms: int = 100) -> None:
+        """Maintain exactly one Tk callback while shutdown is waiting."""
+        if getattr(self, "_close_poll_after_id", None) is not None:
+            return
+        try:
+            self._close_poll_after_id = self.after(
+                delay_ms, self._run_close_poll
+            )
+        except tk.TclError:
+            self._close_poll_after_id = None
+            logger.exception("Не удалось запланировать проверку завершения приложения")
+
+    def _run_close_poll(self) -> None:
+        self._close_poll_after_id = None
+        self._finish_close_when_idle()
+
     def _on_close(self):
         if self._closing:
             return
         self._closing = True
+        self._close_started_at = time.monotonic()
         if self._ui_pump_after_id is not None:
             try:
                 self.after_cancel(self._ui_pump_after_id)
@@ -807,8 +866,7 @@ class SmartSorterApp(ctk.CTk):
         self.cancel_event.set()
         self._stop_monitoring()
         # Keep the GUI log handler attached until every monitor generation
-        # and the asynchronous Watchdog stop worker have finished. Otherwise
-        # their final warnings/exceptions are silently lost during shutdown.
+        # and the asynchronous Watchdog stop worker have finished.
         self._finish_close_when_idle()
 
     def _finish_close_when_idle(self):
@@ -819,6 +877,8 @@ class SmartSorterApp(ctk.CTk):
         dispatcher = getattr(self, "_ui_event_dispatcher", None)
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
+
+        self._retry_pending_watchdog_stops()
 
         lock_guard = getattr(self, "_monitor_locks_guard", None)
         if lock_guard is not None:
@@ -834,7 +894,15 @@ class SmartSorterApp(ctk.CTk):
                 locks.append(lock)
 
         if self.sorting_lock.locked() or any(lock.locked() for lock in locks):
-            self.after(100, self._finish_close_when_idle)
+            started = getattr(self, "_close_started_at", None)
+            if started is not None and time.monotonic() - started >= 10:
+                if not getattr(self, "_close_warning_shown", False):
+                    self._close_warning_shown = True
+                    logger.warning(
+                        "Завершение приложения занимает больше 10 секунд. "
+                        "Окно останется открытым до безопасной остановки фоновых потоков."
+                    )
+            self._schedule_close_poll(1000 if getattr(self, "_close_warning_shown", False) else 100)
             return
 
         prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
