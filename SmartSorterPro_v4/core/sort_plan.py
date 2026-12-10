@@ -357,7 +357,7 @@ def _build_sort_plan_unlocked(
             source_name=task["name"],
             category=task["category"],
             destination_path=task["destination"],
-            reason=("Identical file; quarantine" if task.get("duplicate") else task["reason"]),
+            reason=task["reason"],
             outcome="quarantine" if task.get("duplicate") else "planned",
             is_duplicate=bool(task.get("duplicate")),
             destination_parts=tuple(task["parts"]),
