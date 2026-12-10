@@ -684,3 +684,43 @@ def test_analysis_completion_ignores_stale_operation_id(tmp_path):
 
     assert app.sorting_lock.locked()
     assert app._last_sort_plan is None
+
+
+
+def test_late_progress_cannot_reenable_cancel_after_cancel_request():
+    from gui.services.ui_event_dispatcher import (
+        UIEvent,
+        UIEventDispatcher,
+        OperationProgress,
+        UI_EVENT_OPERATION_PROGRESS,
+    )
+
+    class FakeCancelEvent:
+        def is_set(self):
+            return True
+
+    class FakeShell:
+        def __init__(self):
+            self.progress = []
+
+        def set_operation_progress(self, snapshot):
+            self.progress.append(snapshot)
+
+    class FakeApp:
+        _closing = False
+        _active_operation_id = "current"
+        cancel_event = FakeCancelEvent()
+        shell = FakeShell()
+        _ui_event_dispatcher = UIEventDispatcher()
+
+    app = FakeApp()
+    app._ui_event_dispatcher.publish(
+        UIEvent(
+            UI_EVENT_OPERATION_PROGRESS,
+            (OperationProgress("current", "Sorting", 0.6, None, None, "Сортировка", True),),
+        )
+    )
+
+    SmartSorterApp._dispatch_ui_events(app)
+
+    assert app.shell.progress == []
