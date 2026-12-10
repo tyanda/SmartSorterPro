@@ -56,6 +56,7 @@ def measure_model(count: int) -> dict[str, float | int]:
         "sort_ms": sort_ms,
         "viewport_1000_ms": viewport_ms,
         "viewport_pool": pool,
+        "row_widgets": pool * 6,
     }
 
 
@@ -144,9 +145,13 @@ def main() -> None:
             f"rows={result['rows']} filter_ms={result['filter_ms']:.2f} "
             f"sort_ms={result['sort_ms']:.2f} "
             f"viewport_1000_ms={result['viewport_1000_ms']:.2f} "
-            f"viewport_pool={result['viewport_pool']}"
+            f"viewport_pool={result['viewport_pool']} "
+            f"row_widgets={result['row_widgets']}"
         )
-    measure_tk_table(counts)
+    if "--ui" in sys.argv:
+        measure_tk_table(counts)
+    else:
+        print("TK render/scroll benchmark deferred; pass --ui on an interactive Windows desktop.")
 
 
 if __name__ == "__main__":
