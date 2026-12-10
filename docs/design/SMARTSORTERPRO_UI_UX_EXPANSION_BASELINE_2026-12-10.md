@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-10  
 **Repository:** `tyanda/SmartSorterPro`  
 **Working branch:** `main`  
-**Current HEAD after documentation-only planning commits:** `1ae333dd341c6d1c93d81309f872212e19a2306f`  
+**Reference HEAD at source-inventory completion (before baseline-report finalization):** `1ae333dd341c6d1c93d81309f872212e19a2306f`  
 **Source baseline tested by CI:** `81c906391faf66473d0de952d0a1dc097059c379`  
 **Application:** SmartSorterPro v4, `SmartSorterPro_v4/`  
 **Platform target:** Windows 10/11; CI Python 3.12.10
