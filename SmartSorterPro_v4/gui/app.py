@@ -836,142 +836,253 @@ class SmartSorterApp(ctk.CTk):
             except Exception:
                 logger.exception("Ошибка обработки UI-события: %s", event.name)
 
+    SHUTDOWN_DEADLINE_SECONDS = 30
+    WATCHDOG_RETRY_MAX_SECONDS = 30
+
     def _schedule_close_poll(self, delay_ms: int = 100) -> None:
-        """Maintain exactly one Tk callback while shutdown is waiting."""
+        """Maintain one Tk callback while shutdown is waiting."""
+        if getattr(self, "_shutdown_finalized", False):
+            return
         if getattr(self, "_close_poll_after_id", None) is not None:
             return
         try:
-            self._close_poll_after_id = self.after(
-                delay_ms, self._run_close_poll
-            )
+            self._close_poll_after_id = self.after(delay_ms, self._run_close_poll)
         except tk.TclError:
             self._close_poll_after_id = None
-            logger.exception("Не удалось запланировать проверку завершения приложения")
+            self._log_shutdown_error("Не удалось запланировать проверку завершения приложения")
+
+    def _log_shutdown_error(self, message: str) -> None:
+        try:
+            logger.exception(message)
+        except Exception:
+            # A broken logging handler must never interrupt the shutdown state machine.
+            pass
 
     def _run_close_poll(self) -> None:
         self._close_poll_after_id = None
         self._finish_close_when_idle()
 
     def _on_close(self):
-        if self._closing:
+        """Begin shutdown once; repeated WM_DELETE_WINDOW events are ignored."""
+        if getattr(self, "_closing", False) or getattr(self, "_shutdown_finalized", False):
             return
         self._closing = True
         self._close_started_at = time.monotonic()
-        if self._ui_pump_after_id is not None:
+        try:
+            if self._ui_pump_after_id is not None:
+                try:
+                    self.after_cancel(self._ui_pump_after_id)
+                except tk.TclError:
+                    pass
+                self._ui_pump_after_id = None
+            self.cancel_event.set()
+            self._stop_monitoring()
+        except Exception:
+            self._log_shutdown_error("Ошибка при запуске процедуры завершения")
+        finally:
+            self._finish_close_when_idle()
+
+    def _shutdown_locks(self):
+        """Return (operation_busy, callback_busy, finalizer_busy) without conflating them."""
+        operation_lock = getattr(self, "sorting_lock", None)
+        operation_busy = bool(operation_lock is not None and operation_lock.locked())
+
+        guard = getattr(self, "_monitor_locks_guard", None)
+        if guard is not None:
+            with guard:
+                retired = list(getattr(self, "_retired_monitor_locks", ()))
+                pending = list(getattr(self, "_pending_watchdog_stops", ()))
+        else:
+            retired = list(getattr(self, "_retired_monitor_locks", ()))
+            pending = list(getattr(self, "_pending_watchdog_stops", ()))
+
+        finalizer_locks = [item[1] for item in pending]
+        callback_locks = [
+            lock for lock in retired
+            if all(lock is not finalizer for finalizer in finalizer_locks)
+        ]
+        for name in ("poll_monitor", "watchdog_monitor"):
+            monitor = getattr(self, name, None)
+            lock = getattr(monitor, "_lock", None)
+            if lock is not None and all(lock is not item for item in callback_locks):
+                callback_locks.append(lock)
+
+        callback_busy = any(lock.locked() for lock in callback_locks)
+        finalizer_busy = any(lock.locked() for lock in finalizer_locks)
+        return operation_busy, callback_busy, finalizer_busy
+
+    def _show_shutdown_timeout(self, *, force_allowed: bool) -> None:
+        """Show a non-modal shutdown prompt; never enter a nested Tk message loop."""
+        if getattr(self, "_shutdown_prompt", None) is not None:
             try:
-                self.after_cancel(self._ui_pump_after_id)
+                if self._shutdown_prompt.winfo_exists():
+                    return
             except tk.TclError:
                 pass
-            self._ui_pump_after_id = None
-        self.cancel_event.set()
-        self._stop_monitoring()
-        # Keep the GUI log handler attached until every monitor generation
-        # and the asynchronous Watchdog stop worker have finished.
-        self._finish_close_when_idle()
+
+        try:
+            prompt = ctk.CTkToplevel(self)
+            self._shutdown_prompt = prompt
+            prompt.title("Завершение SmartSorterPro")
+            prompt.geometry("470x190")
+            prompt.resizable(False, False)
+            prompt.transient(self)
+            text = (
+                "Watchdog не завершился в отведённое время.\n"
+                "Можно продолжить ожидание. Принудительный выход допустим,\n"
+                "только если сортировка и callbacks уже не работают."
+                if force_allowed else
+                "Фоновая файловая операция или callback ещё выполняется.\n"
+                "Принудительный выход отключён, чтобы не прервать работу с файлами.\n"
+                "Приложение продолжит проверять завершение."
+            )
+            ctk.CTkLabel(prompt, text=text, justify="left", wraplength=420).pack(
+                padx=18, pady=(18, 12), fill="x"
+            )
+            actions = ctk.CTkFrame(prompt, fg_color="transparent")
+            actions.pack(padx=18, pady=(0, 16), fill="x")
+
+            def close_prompt():
+                try:
+                    prompt.destroy()
+                except tk.TclError:
+                    pass
+                self._shutdown_prompt = None
+
+            ctk.CTkButton(
+                actions, text="Продолжить ожидание", command=close_prompt
+            ).pack(side="left", padx=(0, 8))
+            if force_allowed:
+                ctk.CTkButton(
+                    actions,
+                    text="Выйти без Watchdog",
+                    fg_color="#8A3434",
+                    hover_color="#702929",
+                    command=lambda: (close_prompt(), self._force_close_after_timeout()),
+                ).pack(side="right")
+        except Exception:
+            self._log_shutdown_error("Не удалось показать неблокирующее окно завершения")
+            self._shutdown_prompt = None
+
+    def _force_close_after_timeout(self) -> None:
+        """Close only when no non-daemon file operation or monitor callback is active."""
+        operation_busy, callback_busy, _finalizer_busy = self._shutdown_locks()
+        if operation_busy or callback_busy:
+            self._show_shutdown_timeout(force_allowed=False)
+            self._schedule_close_poll(1000)
+            return
+        try:
+            logger.warning(
+                "Принудительное завершение UI: зависший Watchdog оставлен daemon-потоком; "
+                "активных файловых операций и monitor callbacks нет."
+            )
+        except Exception:
+            pass
+        self._finalize_shutdown()
 
     def _finish_close_when_idle(self):
-        event = getattr(self, "current_monitor_event", None)
-        if event is not None:
-            event.set()
+        """Advance shutdown state; every failure is contained and destroy is idempotent."""
+        if getattr(self, "_shutdown_finalized", False):
+            return
+        try:
+            event = getattr(self, "current_monitor_event", None)
+            if event is not None:
+                event.set()
 
-        dispatcher = getattr(self, "_ui_event_dispatcher", None)
-        if dispatcher is not None:
-            self._dispatch_ui_events(closing=True)
+            dispatcher = getattr(self, "_ui_event_dispatcher", None)
+            if dispatcher is not None:
+                try:
+                    self._dispatch_ui_events(closing=True)
+                except Exception:
+                    self._log_shutdown_error("Не удалось обработать очередь UI при завершении")
 
-        retry_pending = getattr(self, "_retry_pending_watchdog_stops", None)
-        if callable(retry_pending):
-            retry_pending()
+            retry_pending = getattr(self, "_retry_pending_watchdog_stops", None)
+            if callable(retry_pending):
+                try:
+                    retry_pending()
+                except Exception:
+                    self._log_shutdown_error("Ошибка повторной остановки Watchdog")
 
-        lock_guard = getattr(self, "_monitor_locks_guard", None)
-        if lock_guard is not None:
-            with lock_guard:
-                locks = list(self._retired_monitor_locks)
-        else:
-            locks = list(getattr(self, "_retired_monitor_locks", ()))
+            operation_busy, callback_busy, finalizer_busy = self._shutdown_locks()
+            if operation_busy or callback_busy or finalizer_busy:
+                started = getattr(self, "_close_started_at", None)
+                elapsed = time.monotonic() - started if started is not None else 0
+                if elapsed >= self.SHUTDOWN_DEADLINE_SECONDS:
+                    if not getattr(self, "_close_warning_shown", False):
+                        self._close_warning_shown = True
+                        self._show_shutdown_timeout(
+                            force_allowed=not operation_busy and not callback_busy
+                        )
+                self._schedule_close_poll(1000 if elapsed >= 10 else 100)
+                return
 
-        for monitor_name in ("poll_monitor", "watchdog_monitor"):
-            monitor = getattr(self, monitor_name, None)
-            lock = getattr(monitor, "_lock", None)
-            if lock is not None and all(existing is not lock for existing in locks):
-                locks.append(lock)
-
-        if self.sorting_lock.locked() or any(lock.locked() for lock in locks):
-            started = getattr(self, "_close_started_at", None)
-            if started is not None and time.monotonic() - started >= 10:
-                if not getattr(self, "_close_warning_shown", False):
-                    self._close_warning_shown = True
-                    warning = (
-                        "Завершение приложения занимает больше 10 секунд. "
-                        "Окно останется открытым до безопасной остановки фоновых потоков."
-                    )
-                    logger.warning(warning)
-                    try:
-                        messagebox.showwarning("Завершение приложения", warning)
-                    except tk.TclError:
-                        logger.debug("Не удалось показать предупреждение о завершении")
-            delay = 1000 if getattr(self, "_close_warning_shown", False) else 100
-            schedule_poll = getattr(self, "_schedule_close_poll", None)
-            if callable(schedule_poll):
-                schedule_poll(delay)
-            else:
-                self.after(delay, self._finish_close_when_idle)
+            prune = getattr(self, "_prune_retired_monitor_locks", None)
+            if callable(prune):
+                prune()
+        except Exception:
+            self._log_shutdown_error("Непредвиденная ошибка в процедуре ожидания завершения")
+            self._schedule_close_poll(1000)
             return
 
-        prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
-        if callable(prune_locks):
-            prune_locks()
+        self._finalize_shutdown()
 
-        # All tracked monitor callbacks and stop workers are now idle. Logging
-        # failures must never strand the application window during shutdown.
-        handler = getattr(self, "log_handler", None)
-        if handler is not None:
+    def _finalize_shutdown(self) -> None:
+        """Detach handlers first, then best-effort cleanup, and destroy exactly once."""
+        if getattr(self, "_shutdown_finalized", False):
+            return
+        self._shutdown_finalized = True
+
+        dispatcher = getattr(self, "_ui_event_dispatcher", None)
+        handlers = [
+            getattr(self, "log_handler", None),
+            getattr(self, "file_log_handler", None),
+        ]
+        handlers = [handler for handler in handlers if handler is not None]
+
+        # Detach first. A failing handler must not receive its own cleanup error.
+        for handler in handlers:
             try:
+                logger.removeHandler(handler)
+            except Exception:
+                pass
+
+        try:
+            gui_handler = getattr(self, "log_handler", None)
+            if gui_handler is not None:
                 try:
-                    messages = handler.drain()
-                except Exception:
-                    logger.exception("Не удалось извлечь финальные записи GUI-журнала")
-                else:
+                    messages = gui_handler.drain()
                     if messages:
-                        try:
-                            self._append_log_batch(messages)
-                        except tk.TclError:
-                            # The durable file handler remains the source of
-                            # truth if Tk has already begun tearing down widgets.
-                            pass
-                        except Exception:
-                            logger.exception("Не удалось вывести финальные записи журнала")
-            finally:
-                try:
-                    logger.removeHandler(handler)
+                        self._append_log_batch(messages)
                 except Exception:
-                    logger.exception("Не удалось отсоединить GUI-журнал")
+                    pass
                 try:
-                    handler.close()
+                    gui_handler.close()
                 except Exception:
-                    logger.exception("Не удалось закрыть GUI-журнал")
+                    pass
                 self.log_handler = None
 
-        file_handler = getattr(self, "file_log_handler", None)
-        if file_handler is not None:
-            try:
-                file_handler.flush()
-            except Exception:
-                logger.exception("Не удалось выполнить финальную запись файлового журнала")
-            finally:
+            file_handler = getattr(self, "file_log_handler", None)
+            if file_handler is not None:
                 try:
-                    logger.removeHandler(file_handler)
+                    file_handler.flush()
                 except Exception:
-                    logger.exception("Не удалось отсоединить файловый журнал")
+                    pass
                 try:
                     file_handler.close()
                 except Exception:
-                    logger.exception("Не удалось закрыть файловый журнал")
+                    pass
                 self.file_log_handler = None
 
-        try:
             if dispatcher is not None:
-                dispatcher.close()
-        except Exception:
-            logger.exception("Не удалось закрыть UI event dispatcher")
+                try:
+                    dispatcher.close()
+                except Exception:
+                    pass
         finally:
-            self.destroy()
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+            except Exception:
+                # The root may already have been destroyed by the window manager.
+                pass
