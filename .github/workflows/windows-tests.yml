@@ -31,7 +31,7 @@ jobs:
       - name: Run tests
         working-directory: SmartSorterPro_v4
         run: python -m pytest -q tests
-      - name: Benchmark synthetic preview table
+      - name: Benchmark synthetic preview model and viewport capacity
         if: github.ref == 'refs/heads/main'
         working-directory: SmartSorterPro_v4
         run: python tests/benchmark_virtual_table.py
