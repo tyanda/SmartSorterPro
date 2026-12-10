@@ -87,6 +87,9 @@ class MonitorHarness:
     def _start_watchdog_finalizer(self, monitor):
         return SmartSorterApp._start_watchdog_finalizer(self, monitor)
 
+    def _launch_watchdog_finalizer(self, monitor, stop_lock):
+        return SmartSorterApp._launch_watchdog_finalizer(self, monitor, stop_lock)
+
     def _stop_monitoring(self):
         return SmartSorterApp._stop_monitoring(self)
 
