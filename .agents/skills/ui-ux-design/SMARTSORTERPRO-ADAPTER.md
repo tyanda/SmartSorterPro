@@ -22,7 +22,7 @@ If a visual instruction conflicts with file safety, Undo semantics, thread rules
 - UI toolkit: existing CustomTkinter application; do not assume that a planned module or component already exists.
 - Main user job: inspect what the sorter plans to do, make a safe decision, run or cancel the operation, and understand how to recover it.
 - Supported Windows targets: Windows 10/11.
-- Current GUI source is concentrated in `SmartSorterPro_v4/gui/app.py`; modular shell/views/components are a future architecture, not current facts.
+- The current GUI is already modular: `gui/app.py` orchestrates the application; `gui/shell/` provides persistent navigation/header/workspace; `gui/views/` contains the seven active screens; `gui/components/`, `gui/theme/` and `gui/services/` provide reusable UI elements, tokens and main-thread event dispatch. Extend these modules rather than rebuilding the shell or treating them as future architecture.
 
 ## 3. Project-specific visual direction
 
