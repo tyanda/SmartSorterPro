@@ -124,6 +124,33 @@ def sort_preview_rows(rows, column: str, reverse: bool = False) -> tuple:
     ))
 
 
+def preview_cell_values(row, root_path: str = "") -> tuple[str, ...]:
+    """Return the five authored table cell values without creating widgets."""
+    destination = row.destination_path or ""
+    if destination and root_path:
+        try:
+            destination = os.path.relpath(destination, root_path)
+        except (OSError, ValueError):
+            pass
+    return (
+        _truncate(row.source_name, 34),
+        _truncate(row.category or "—", 18),
+        _truncate(destination or "—", 44),
+        OUTCOME_LABELS.get(row.outcome, row.outcome),
+        _truncate(row.error or row.reason, 30),
+    )
+
+
+def selected_preview_row(rows, index: int | None):
+    """Resolve a row selection safely against the current filtered snapshot."""
+    if index is None or isinstance(index, bool) or not isinstance(index, int):
+        return None
+    snapshot = tuple(rows)
+    if index < 0 or index >= len(snapshot):
+        return None
+    return snapshot[index]
+
+
 def _appearance_color(token: str) -> str:
     pair = COLORS[token]
     return pair[0] if ctk.get_appearance_mode().lower() == "light" else pair[1]
@@ -246,7 +273,7 @@ class VirtualTable(ctk.CTkFrame):
             return None
         if not 0 <= self._selected_index < len(self._rows):
             return None
-        return self._rows[self._selected_index]
+        return selected_preview_row(self._rows, self._selected_index)
 
     @property
     def row_pool_size(self) -> int:
@@ -423,19 +450,7 @@ class VirtualTable(ctk.CTkFrame):
             self._rendering = False
 
     def _display_values(self, row) -> tuple[str, ...]:
-        destination = row.destination_path or ""
-        if destination and self.root_path:
-            try:
-                destination = os.path.relpath(destination, self.root_path)
-            except (OSError, ValueError):
-                pass
-        return (
-            _truncate(row.source_name, 34),
-            _truncate(row.category or "—", 18),
-            _truncate(destination or "—", 44),
-            OUTCOME_LABELS.get(row.outcome, row.outcome),
-            _truncate(row.error or row.reason, 30),
-        )
+        return preview_cell_values(row, self.root_path)
 
     def _on_canvas_configure(self, _event) -> None:
         self._render_visible()
