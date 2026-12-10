@@ -117,7 +117,6 @@ def _build_sort_plan_unlocked(
         selected_marker, items, child_directories = sorter._scan_project_directory(directory_path)
     except (PermissionError, OSError) as exc:
         message = f"Cannot scan selected folder: {exc}"
-        errors.append(message)
         add_error(root, os.path.basename(root), message)
         return result("failed")
 
@@ -237,7 +236,7 @@ def _build_sort_plan_unlocked(
                 parts = [folder]
             destination = safe_join_under_root(directory_path, *parts, item)
             candidates.append({
-                "source": source, "name": item, "category": folder,
+                "source": source, "name": item, "category": category or "_Unsorted",
                 "parts": tuple(parts), "destination": destination,
                 "reason": reason, "identity": identity,
             })
