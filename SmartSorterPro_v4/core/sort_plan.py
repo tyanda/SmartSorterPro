@@ -71,8 +71,10 @@ def _build_sort_plan_unlocked(
     rows = []
     errors = []
 
-    def result(status="complete"):
+    def result(status=None):
         frozen_rows = tuple(rows)
+        if status is None:
+            status = "partial" if any(row.outcome == "error" for row in frozen_rows) else "complete"
         return SortPlan(
             root_path=root,
             rows=frozen_rows,
@@ -82,6 +84,7 @@ def _build_sort_plan_unlocked(
         )
 
     def add_error(path, name, message):
+        errors.append(str(message))
         rows.append(PreviewItem(
             source_path=path, source_name=name, category=None,
             destination_path=None, reason="Planning failed",
@@ -90,7 +93,6 @@ def _build_sort_plan_unlocked(
 
     if not directory_path or not os.path.isdir(directory_path):
         add_error(root, os.path.basename(root) or str(directory_path), "Selected folder does not exist or is inaccessible")
-        errors.append("Selected folder does not exist or is inaccessible")
         return result("failed")
     if is_reparse_point(directory_path):
         rows.append(PreviewItem(
