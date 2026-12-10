@@ -725,24 +725,37 @@ class SmartSorterApp(ctk.CTk):
             return
         if not self._try_acquire_sort_lock():
             return
+        operation_id = uuid.uuid4().hex
+        self._active_operation_id = operation_id
         self.operation_state = "UndoRunning"
         self.last_status_text = "Восстановление файлов выполняется."
         self.set_gui_state("disabled")
         self.progress_bar.stop()
-        self.progress_bar.configure(mode="indeterminate")
-        self.progress_bar.start()
-        self._start_worker(self._run_undo, (path,))
+        self.shell.set_operation_state(
+            operation_id, "UndoRunning", self.last_status_text, cancellable=False
+        )
+        self._start_worker(self._run_undo, (path, operation_id))
 
-    def _run_undo(self, path: str):
+    def _run_undo(self, path: str, operation_id: str | None = None):
         try:
             restored, errors = undo_sorting(path)
-            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_UNDO_DONE, (restored, errors)))
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_UNDO_DONE, (restored, errors, operation_id))
+            )
         except Exception:
             logger.exception("Критическая ошибка при восстановлении файлов")
-            self._ui_event_dispatcher.publish(UIEvent(UI_EVENT_UNDO_DONE, (0, 1)))
+            self._ui_event_dispatcher.publish(
+                UIEvent(UI_EVENT_UNDO_DONE, (0, 1, operation_id))
+            )
 
-    def _undo_done(self, restored: int, errors: int):
+    def _undo_done(
+        self, restored: int, errors: int, operation_id: str | None = None
+    ):
+        active_id = getattr(self, "_active_operation_id", None)
+        if operation_id is not None and active_id is not None and operation_id != active_id:
+            return
         self._release_sort_lock()
+        self._active_operation_id = None
         if self._closing:
             self._finish_close_when_idle()
             return
@@ -758,6 +771,10 @@ class SmartSorterApp(ctk.CTk):
         else:
             self.operation_state = "Completed"
             self.last_status_text = "В журнале не осталось файлов, доступных для восстановления."
+        self.shell.set_operation_state(
+            None, self.operation_state, self.last_status_text,
+            cancellable=False, progress=0.0,
+        )
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
@@ -852,13 +869,39 @@ class SmartSorterApp(ctk.CTk):
         if messages:
             self.views["sorting"].append_messages(messages)
 
-    def _queue_progress_update(self, value: float):
+    def _queue_progress_update(
+        self,
+        operation_id: str,
+        value: float | None,
+        message: str,
+        *,
+        state: str,
+        cancellable: bool,
+        completed: int | None = None,
+        total: int | None = None,
+    ) -> bool:
+        if not operation_id:
+            return False
         try:
-            progress = max(0.0, min(1.0, float(value)))
+            progress = (
+                None if value is None
+                else max(0.0, min(1.0, float(value)))
+            )
+            snapshot = OperationProgress(
+                operation_id=operation_id,
+                state=state,
+                progress=progress,
+                completed=completed,
+                total=total,
+                message=message,
+                cancellable=cancellable,
+            )
         except (TypeError, ValueError):
-            return
-        with self._progress_lock:
-            self._pending_progress = progress
+            return False
+        return self._ui_event_dispatcher.publish_coalesced(
+            f"operation:{operation_id}",
+            UIEvent(UI_EVENT_OPERATION_PROGRESS, (snapshot,)),
+        )
 
     def _drain_ui_updates(self):
         """Updates widgets and dispatches worker events on the Tk main thread."""
@@ -869,11 +912,6 @@ class SmartSorterApp(ctk.CTk):
             messages = self.log_handler.drain()
             if messages:
                 self._append_log_batch(messages)
-            with self._progress_lock:
-                progress = self._pending_progress
-                self._pending_progress = None
-            if progress is not None:
-                self.progress_bar.set(progress)
             self._dispatch_ui_events()
         except tk.TclError:
             return
@@ -887,14 +925,24 @@ class SmartSorterApp(ctk.CTk):
         dispatcher = getattr(self, "_ui_event_dispatcher", None)
         if dispatcher is None:
             return
+        completion_events = (
+            UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE, UI_EVENT_ANALYSIS_DONE,
+        )
         for event in dispatcher.drain():
             if closing or self._closing:
-                if event.name in (UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE):
+                if event.name in completion_events:
                     self._release_sort_lock()
+                    self._active_operation_id = None
                 continue
             try:
                 if event.name == UI_EVENT_STATS:
                     self.update_stats(*event.args)
+                elif event.name == UI_EVENT_OPERATION_PROGRESS:
+                    progress = event.args[0]
+                    if progress.operation_id == self._active_operation_id:
+                        self.shell.set_operation_progress(progress)
+                elif event.name == UI_EVENT_ANALYSIS_DONE:
+                    self._analysis_done(*event.args)
                 elif event.name == UI_EVENT_SORTING_DONE:
                     self._sorting_done(*event.args)
                 elif event.name == UI_EVENT_UNDO_DONE:
