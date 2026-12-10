@@ -112,7 +112,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   
   Stage only the documentation file and commit:
   ```powershell
-  git add docs/design/<updated-baseline-document>.md
+  git add docs/design/SMARTSORTERPRO_UI_UX_IMPLEMENTATION_PLAN.md
   git commit -m "docs: record UI UX expansion baseline"
   ```
 
@@ -176,7 +176,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - [ ] **Step 6: Commit the shared planning service**
   
   ```powershell
-  git add SmartSorterPro_v4/core/sort_plan.py SmartSorterPro_v4/core/sorter.py SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/core/sort_plan.py SmartSorterPro_v4/core/sorter.py SmartSorterPro_v4/tests/test_sort_plan.py
   git commit -m "feat(core): add shared non-mutating sort planner"
   ```
 
@@ -231,7 +231,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```powershell
   python -m pytest tests/test_analysis_view.py tests/test_virtual_table.py tests/test_gui_lifecycle.py -q
   python -m pytest tests -q
-  git add SmartSorterPro_v4/gui SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/gui/components/virtual_table.py SmartSorterPro_v4/gui/views/analysis.py SmartSorterPro_v4/gui/shell/application_shell.py SmartSorterPro_v4/gui/app.py SmartSorterPro_v4/tests/test_analysis_view.py SmartSorterPro_v4/tests/test_virtual_table.py SmartSorterPro_v4/tests/test_gui_lifecycle.py
   git commit -m "feat(gui): add virtualized analysis preview"
   ```
 
@@ -285,7 +285,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```powershell
   python -m pytest tests/test_operation_history.py tests/test_history_view.py -q
   python -m pytest tests -q
-  git add SmartSorterPro_v4/core/operation_history.py SmartSorterPro_v4/gui SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/core/operation_history.py SmartSorterPro_v4/gui/app.py SmartSorterPro_v4/gui/views/history.py SmartSorterPro_v4/tests/test_operation_history.py SmartSorterPro_v4/tests/test_history_view.py
   git commit -m "feat(history): add global operation archive"
   ```
 
@@ -338,7 +338,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```powershell
   python -m pytest tests/test_config_editor.py tests/test_settings_view.py -q
   python -m pytest tests -q
-  git add SmartSorterPro_v4/core/config_editor.py SmartSorterPro_v4/core/config_loader.py SmartSorterPro_v4/gui/views/settings.py SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/core/config_editor.py SmartSorterPro_v4/core/config_loader.py SmartSorterPro_v4/gui/views/settings.py SmartSorterPro_v4/tests/test_config_editor.py SmartSorterPro_v4/tests/test_settings_view.py
   git commit -m "feat(settings): add safe category editor"
   ```
   Omit `config_loader.py` from staging if no change is required.
@@ -388,7 +388,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```powershell
   python -m pytest tests/test_monitoring_lifecycle.py tests/test_gui_lifecycle.py -q
   python -m pytest tests -q
-  git add SmartSorterPro_v4/gui SmartSorterPro_v4/monitoring SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/gui/app.py SmartSorterPro_v4/gui/views/monitoring.py SmartSorterPro_v4/monitoring/poll_monitor.py SmartSorterPro_v4/monitoring/watchdog_monitor.py SmartSorterPro_v4/tests/test_monitoring_lifecycle.py SmartSorterPro_v4/tests/test_gui_lifecycle.py
   git commit -m "feat(monitoring): add safe mode switching"
   ```
   Stage monitor implementation files only if they were changed.
@@ -434,7 +434,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```powershell
   python -m pytest tests/test_keyboard_accessibility.py tests/test_gui_lifecycle.py -q
   python -m pytest tests -q
-  git add SmartSorterPro_v4/gui SmartSorterPro_v4/tests
+  git add SmartSorterPro_v4/gui/app.py SmartSorterPro_v4/gui/shell/navigation.py SmartSorterPro_v4/gui/shell/header.py SmartSorterPro_v4/gui/theme/tokens.py SmartSorterPro_v4/tests/test_keyboard_accessibility.py
   git commit -m "feat(gui): improve keyboard accessibility and focus"
   ```
 
