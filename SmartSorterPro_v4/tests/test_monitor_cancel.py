@@ -149,6 +149,7 @@ def test_cancelled_manual_operation_does_not_cancel_auto_sort(monkeypatch, tmp_p
         return 0, 0, 0, 0
 
     monkeypatch.setattr(app_module, "save_last_directory", lambda _path: None)
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *args, **kwargs: True)
     monkeypatch.setattr(app_module, "sort_directory", controlled_sort)
     monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
 
