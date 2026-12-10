@@ -73,7 +73,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - Produces: a recorded baseline commit, current test inventory, current module paths and known unverified Windows acceptance items.
 - No application API changes.
 
-- [ ] **Step 1: Verify repository state**
+- [x] **Step 1: Verify repository state**
   
   Run from repository root:
   ```powershell
@@ -83,9 +83,9 @@ Do not create a module from this table blindly. First inspect the live tree and 
   git diff --stat
   git diff
   ```
-  Expected: branch is `main`; record the exact HEAD and any user changes. Do not discard or stage unrelated changes.
+  Expected: branch is `main`; record the exact HEAD and any user changes. Do not discard or stage unrelated changes.\n\n  Baseline execution note: the connected GitHub repository confirmed remote `main`; no local checkout was available in this execution environment, so local working-tree status was not asserted.
 
-- [ ] **Step 2: Inventory the active v4 tests and source paths**
+- [x] **Step 2: Inventory the active v4 tests and source paths**
   
   Run:
   ```powershell
@@ -95,20 +95,20 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```
   Expected: plan paths are reconciled with the actual tree before implementation.
 
-- [ ] **Step 3: Run the unmodified v4 test baseline**
+- [x] **Step 3: Run the unmodified v4 test baseline**
   
   Run:
   ```powershell
   Set-Location .\SmartSorterPro_v4
   python -m pytest -q
   ```
-  Expected: capture the exact pass/fail/skip summary. If the baseline fails, isolate pre-existing failures before feature work; do not attribute them to later changes.
+  Expected: capture the exact pass/fail/skip summary. If the baseline fails, isolate pre-existing failures before feature work; do not attribute them to later changes.\n\n  Verified by Windows Actions run `48461631712` on source commit `81c906391faf66473d0de952d0a1dc097059c379`: `171 passed in 2.70s`.
 
-- [ ] **Step 4: Record baseline**
+- [x] **Step 4: Record baseline**
   
   Create `docs/design/SMARTSORTERPRO_UI_UX_EXPANSION_BASELINE_2026-12-10.md` with the exact commit, test command/result, source/test inventory and outstanding manual Windows checks. Add it to `docs/design/README.md`. Do not claim a visual or accessibility check was performed unless it was.
 
-- [ ] **Step 5: Commit the baseline record**
+- [x] **Step 5: Commit the baseline record**
   
   Stage only the new baseline report and design index, then commit:
   ```powershell
