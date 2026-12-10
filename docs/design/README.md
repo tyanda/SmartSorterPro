@@ -28,7 +28,7 @@ Baseline inspected on `main` at commit `aa557e210fc110a5529be344c09c918a24bc8897
 - Active application: `SmartSorterPro_v4/`.
 - UI toolkit: CustomTkinter.
 - At this Phase 0 baseline, the GUI was a single screen concentrated in `SmartSorterPro_v4/gui/app.py`; the Application Shell and seven view modules were introduced in commit `9e090429b6f254474dbd3fb87a0dd26e0de368a8`.
-- The current analysis API returns summary counters, not a structured per-file preview model.
+- The legacy `sort_directory()` API returns summary counters; the core `build_sort_plan()` API and AnalysisView now provide a structured per-file preview.
 - The selected folder has a single current recovery journal (`sort_log.json`), not a multi-run history archive.
 - design tokens, Application Shell and all seven view modules are implemented in the active GUI. Windows visual/DPI/manual interaction acceptance remains outstanding.
 - Core sorting, Undo, path-safety and monitoring modules already contain data-safety behavior that the redesign must preserve.
