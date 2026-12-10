@@ -601,9 +601,10 @@ class SmartSorterApp(ctk.CTk):
                 "path": completed_path,
                 "result": dict(self.last_result),
             }
-        elif not dry_run:
+        else:
             self._last_analysis = None
-            self._last_sort_plan = None
+            if not dry_run:
+                self._last_sort_plan = None
         self.progress_bar.stop()
         if not cancelled:
             self.progress_bar.set(1.0)
