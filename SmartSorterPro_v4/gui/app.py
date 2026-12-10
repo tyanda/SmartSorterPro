@@ -508,6 +508,8 @@ class SmartSorterApp(ctk.CTk):
         self.refresh_views()
 
     def _run_analysis(self, path: str, operation_id: str):
+        started = time.perf_counter()
+        history_id = operation_id or uuid.uuid4().hex
         try:
             def update_progress(value):
                 self._queue_progress_update(
@@ -541,13 +543,34 @@ class SmartSorterApp(ctk.CTk):
                 status="failed",
                 errors=(str(exc),),
             )
+
+        summary = plan.summary
+        status = {
+            "complete": "completed",
+            "partial": "partially_completed",
+            "cancelled": "cancelled",
+            "failed": "failed",
+        }.get(plan.status, "failed")
+        _append_history_safely(
+            operation_id=history_id,
+            operation_type="analysis",
+            trigger="manual",
+            selected_folder=os.path.abspath(path),
+            status=status,
+            planned=summary.planned,
+            duplicates=summary.quarantined,
+            skipped=summary.skipped,
+            errors=summary.errors,
+            duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+        )
         self._ui_event_dispatcher.publish(
             UIEvent(UI_EVENT_ANALYSIS_DONE, (plan, operation_id))
         )
 
     def _run_sorting(self, path: str, dry_run: bool, operation_id: str | None = None):
+        start_time = time.perf_counter()
+        history_id = operation_id or uuid.uuid4().hex
         try:
-            start_time = time.perf_counter()
             try:
                 with os.scandir(path) as entries:
                     files_found = sum(
@@ -579,6 +602,21 @@ class SmartSorterApp(ctk.CTk):
                 progress_callback=update_progress, cancel_flag=self.cancel_event,
             )
             elapsed = max(time.perf_counter() - start_time, 0.001)
+            _append_history_safely(
+                operation_id=history_id,
+                operation_type="analysis" if dry_run else "sort",
+                trigger="manual",
+                selected_folder=os.path.abspath(path),
+                status=_history_terminal_status(
+                    self.cancel_event.is_set(), errors, moved
+                ),
+                planned=max(0, moved - duplicates) if dry_run else None,
+                moved=None if dry_run else moved,
+                duplicates=duplicates,
+                skipped=skipped,
+                errors=errors,
+                duration_ms=max(0, int(elapsed * 1000)),
+            )
             speed = files_found / elapsed
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_STATS, (files_found, duplicates, errors, speed))
@@ -591,6 +629,15 @@ class SmartSorterApp(ctk.CTk):
             )
         except Exception:
             logger.exception("Критическая ошибка при обработке папки")
+            _append_history_safely(
+                operation_id=history_id,
+                operation_type="analysis" if dry_run else "sort",
+                trigger="manual",
+                selected_folder=os.path.abspath(path),
+                status="failed",
+                errors=1,
+                duration_ms=max(0, int((time.perf_counter() - start_time) * 1000)),
+            )
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_SORTING_DONE, (0, 1, 0, 0, dry_run, operation_id))
             )
@@ -763,13 +810,34 @@ class SmartSorterApp(ctk.CTk):
         self._start_worker(self._run_undo, (path, operation_id))
 
     def _run_undo(self, path: str, operation_id: str | None = None):
+        started = time.perf_counter()
+        history_id = operation_id or uuid.uuid4().hex
         try:
             restored, errors = undo_sorting(path)
+            _append_history_safely(
+                operation_id=history_id,
+                operation_type="undo",
+                trigger="manual",
+                selected_folder=os.path.abspath(path),
+                status=_history_terminal_status(False, errors, restored),
+                restored=restored,
+                errors=errors,
+                duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+            )
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_UNDO_DONE, (restored, errors, operation_id))
             )
         except Exception:
             logger.exception("Критическая ошибка при восстановлении файлов")
+            _append_history_safely(
+                operation_id=history_id,
+                operation_type="undo",
+                trigger="manual",
+                selected_folder=os.path.abspath(path),
+                status="failed",
+                errors=1,
+                duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+            )
             self._ui_event_dispatcher.publish(
                 UIEvent(UI_EVENT_UNDO_DONE, (0, 1, operation_id))
             )
@@ -847,10 +915,38 @@ class SmartSorterApp(ctk.CTk):
 
     def _auto_sort_callback(self, path: str):
         """Callback для мониторинга; core lock сериализует файловые операции."""
+        operation_id = uuid.uuid4().hex
+        started = time.perf_counter()
         try:
-            sort_directory(path, silent=True, dry_run=False, cancel_flag=self.cancel_event)
+            moved, errors, skipped, duplicates = sort_directory(
+                path, silent=True, dry_run=False, cancel_flag=self.cancel_event
+            )
+            elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+            _append_history_safely(
+                operation_id=operation_id,
+                operation_type="sort",
+                trigger="monitoring",
+                selected_folder=os.path.abspath(path),
+                status=_history_terminal_status(
+                    self.cancel_event.is_set(), errors, moved
+                ),
+                moved=moved,
+                duplicates=duplicates,
+                skipped=skipped,
+                errors=errors,
+                duration_ms=elapsed_ms,
+            )
         except Exception:
             logger.exception("Ошибка автоматической сортировки")
+            _append_history_safely(
+                operation_id=operation_id,
+                operation_type="sort",
+                trigger="monitoring",
+                selected_folder=os.path.abspath(path),
+                status="failed",
+                errors=1,
+                duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+            )
 
     def _setup_drag_drop(self):
         try:
