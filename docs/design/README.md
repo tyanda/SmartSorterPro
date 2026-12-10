@@ -16,6 +16,10 @@ This directory is the source of truth for the SmartSorterPro UI UI/UX system, im
 10. [SmartSorterPro skill adapter](../../.agents/skills/ui-ux-design/SMARTSORTERPRO-ADAPTER.md)
 11. [Skill source and usage](../../.agents/skills/ui-ux-design/SOURCE-AND-USAGE.md)
 
+## Latest follow-up
+
+- [Operation confirmation and journal guard](./SMARTSORTERPRO_UI_UX_OPERATION_GUARDS_2026-12-10.md)
+
 ## Verified baseline
 
 Baseline inspected on `main` at commit `aa557e210fc110a5529be344c09c918a24bc8897`:

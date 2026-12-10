@@ -367,3 +367,162 @@ def test_drag_drop_is_blocked_while_sorting():
         data = "{C:/new-workspace}"
 
     SmartSorterApp._on_drop(FakeApp(), Event())
+
+
+def test_sort_confirmation_message_includes_current_analysis_counts():
+    from gui.app import build_sort_confirmation_message
+
+    message = build_sort_confirmation_message(
+        "C:/workspace",
+        {"moved": 12, "duplicates": 3, "skipped": 2, "errors": 1},
+    )
+
+    assert "C:/workspace" in message
+    assert "К перемещению: 12" in message
+    assert "Дубликаты: 3" in message
+    assert "Пропущено: 2" in message
+    assert "Ошибки: 1" in message
+    assert "карантин" in message
+    assert "могут отличаться" in message
+
+
+def test_sort_confirmation_message_recommends_analysis_when_missing():
+    from gui.app import build_sort_confirmation_message
+
+    message = build_sort_confirmation_message("C:/workspace")
+
+    assert "Анализ для этой папки не найден" in message
+    assert "Начать сортировку?" in message
+
+
+def test_manual_sort_requires_confirmation_before_acquiring_lock(tmp_path, monkeypatch):
+    import gui.app as app_module
+
+    class FakeApp:
+        def __init__(self):
+            self._last_analysis = None
+            self.selected_path = str(tmp_path)
+            self.lock_attempted = False
+
+        def _validate_operation_path(self):
+            return str(tmp_path)
+
+        @property
+        def last_analysis_for_selected_path(self):
+            return None
+
+        def _try_acquire_sort_lock(self):
+            self.lock_attempted = True
+            return False
+
+    prompts = []
+    monkeypatch.setattr(
+        app_module.messagebox,
+        "askyesno",
+        lambda *args, **kwargs: prompts.append((args, kwargs)) or False,
+    )
+    app = FakeApp()
+
+    SmartSorterApp.start_sorting_thread(app)
+
+    assert len(prompts) == 1
+    assert prompts[0][0][0] == "Подтверждение сортировки"
+    assert app.lock_attempted is False
+
+
+def test_manual_sort_refuses_to_start_when_recovery_journal_exists(tmp_path, monkeypatch):
+    import gui.app as app_module
+
+    (tmp_path / "sort_log.json").write_text(
+        '{"moves": [], "failed": []}', encoding="utf-8"
+    )
+
+    class FakeApp:
+        selected_path = str(tmp_path)
+        lock_attempted = False
+
+        def _validate_operation_path(self):
+            return str(tmp_path)
+
+        def _try_acquire_sort_lock(self):
+            self.lock_attempted = True
+            return False
+
+    warnings = []
+    prompts = []
+    monkeypatch.setattr(
+        app_module.messagebox,
+        "showwarning",
+        lambda *args, **kwargs: warnings.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        app_module.messagebox,
+        "askyesno",
+        lambda *args, **kwargs: prompts.append((args, kwargs)) or True,
+    )
+    app = FakeApp()
+
+    SmartSorterApp.start_sorting_thread(app)
+
+    assert len(warnings) == 1
+    assert "не перезапишет журнал" in warnings[0][0][1]
+    assert prompts == []
+    assert app.lock_attempted is False
+
+
+def test_last_analysis_is_available_only_for_the_folder_that_was_analyzed(tmp_path):
+    class FakeApp:
+        selected_path = str(tmp_path / "workspace")
+        _last_analysis = {
+            "path": str(tmp_path / "workspace"),
+            "result": {"dry_run": True, "moved": 4},
+        }
+
+    app = FakeApp()
+    assert SmartSorterApp.last_analysis_for_selected_path.fget(app) == {
+        "dry_run": True, "moved": 4
+    }
+
+    app.selected_path = str(tmp_path / "another")
+    assert SmartSorterApp.last_analysis_for_selected_path.fget(app) is None
+
+
+def test_sorting_done_stores_only_successful_dry_run_for_its_folder(tmp_path):
+    class FakeProgress:
+        def stop(self):
+            pass
+
+        def set(self, _value):
+            pass
+
+    class FakeCancelEvent:
+        def is_set(self):
+            return False
+
+    class FakeApp:
+        def __init__(self):
+            self.sorting_lock = threading.Lock()
+            self.sorting_lock.acquire()
+            self.sorting_in_progress = True
+            self._closing = False
+            self._active_operation_path = str(tmp_path)
+            self._last_analysis = None
+            self.cancel_event = FakeCancelEvent()
+            self.progress_bar = FakeProgress()
+            self.last_status_text = ""
+
+        def _release_sort_lock(self):
+            SmartSorterApp._release_sort_lock(self)
+
+        def set_gui_state(self, _state):
+            pass
+
+    app = FakeApp()
+    SmartSorterApp._sorting_done(app, 7, 0, 1, 2, True)
+
+    assert app._last_analysis["path"] == str(tmp_path)
+    assert app._last_analysis["result"]["moved"] == 7
+
+    app = FakeApp()
+    SmartSorterApp._sorting_done(app, 7, 1, 1, 2, True)
+    assert app._last_analysis is None

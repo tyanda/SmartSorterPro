@@ -62,8 +62,8 @@ class AnalysisView(BaseView):
         bind_responsive_wraplength(self.state_label, self, horizontal_padding=48)
 
     def refresh(self):
-        result = self.app.last_result
-        if result and result.get("dry_run"):
+        result = self.app.last_analysis_for_selected_path
+        if result:
             self.cards["planned"].set_value(str(result["moved"]), "Планируется переместить")
             self.cards["duplicates"].set_value(str(result["duplicates"]))
             self.cards["skipped"].set_value(str(result["skipped"]))

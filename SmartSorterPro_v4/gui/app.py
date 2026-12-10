@@ -37,6 +37,39 @@ from monitoring.watchdog_monitor import WatchdogMonitor
 from utils.version import get_app_version
 
 logger = logging.getLogger("SmartSorterPro")
+
+
+def build_sort_confirmation_message(path: str, analysis_result: dict | None = None) -> str:
+    """Build an explicit, data-backed confirmation for a manual sort."""
+    lines = [
+        "Будут обработаны только обычные файлы верхнего уровня выбранной папки.",
+        f"Рабочая папка: {path}",
+        "",
+        "Файлы будут перемещены по правилам конфигурации. Дубликаты попадут "
+        "в карантин, а не будут удалены.",
+    ]
+    if analysis_result is None:
+        lines.extend([
+            "",
+            "Анализ для этой папки не найден. Рекомендуется сначала выполнить "
+            "предварительный анализ.",
+        ])
+    else:
+        lines.extend([
+            "",
+            "Последний предварительный анализ этой папки:",
+            f"К перемещению: {analysis_result.get('moved', 0)}",
+            f"Дубликаты: {analysis_result.get('duplicates', 0)}",
+            f"Пропущено: {analysis_result.get('skipped', 0)}",
+            f"Ошибки: {analysis_result.get('errors', 0)}",
+            "",
+            "Это результат последнего dry-run. Если содержимое папки изменилось, "
+            "фактические значения могут отличаться.",
+        ])
+    lines.extend(["", "Начать сортировку?"])
+    return "\n".join(lines)
+
+
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
 
@@ -102,6 +135,8 @@ class SmartSorterApp(ctk.CTk):
         self.current_theme = "Dark"
         self.last_result = None
         self.last_stats = None
+        self._last_analysis = None
+        self._active_operation_path = None
         self.last_status_text = "Папка не выбрана. Выберите рабочий каталог, чтобы начать."
         self._monitor_path = ""
         self._monitor_mode = ""
@@ -158,6 +193,16 @@ class SmartSorterApp(ctk.CTk):
     def is_selected_path_valid(self) -> bool:
         path = self.selected_path
         return bool(path and os.path.isdir(path) and not is_reparse_point(path))
+
+    @property
+    def last_analysis_for_selected_path(self) -> dict | None:
+        """Return the last successful dry-run only when it matches the selected folder."""
+        analysis = self._last_analysis
+        if not analysis or not self.selected_path:
+            return None
+        selected = os.path.normcase(os.path.abspath(self.selected_path))
+        analyzed = os.path.normcase(os.path.abspath(analysis["path"]))
+        return analysis["result"] if selected == analyzed else None
 
     @property
     def is_monitoring(self) -> bool:
@@ -229,7 +274,7 @@ class SmartSorterApp(ctk.CTk):
         elif self.is_monitoring:
             self.shell.header.set_status("МОНИТОРИНГ", COLORS["success"])
         else:
-            self.shell.header.set_status("ГОТОВО")
+            self.shell.header.set_status("ГОТОВО", COLORS["success"])
 
     def refresh_views(self) -> None:
         for key, view in self.views.items():
@@ -308,6 +353,7 @@ class SmartSorterApp(ctk.CTk):
         except Exception as exc:
             logger.exception("Не удалось запустить фоновую операцию")
             self._release_sort_lock()
+            self._active_operation_path = None
             self.operation_state = "Failed"
             self.last_status_text = f"Не удалось запустить операцию: {exc}"
             if not self._closing:
@@ -330,8 +376,37 @@ class SmartSorterApp(ctk.CTk):
 
     def start_sorting_thread(self):
         path = self._validate_operation_path()
-        if path is None or not self._try_acquire_sort_lock():
+        if path is None:
             return
+
+        journal_path = os.path.join(path, "sort_log.json")
+        if os.path.lexists(journal_path):
+            message = (
+                "В выбранной папке уже существует sort_log.json. "
+                "SmartSorterPro не перезапишет журнал, поскольку он может быть "
+                "нужен для восстановления файлов. Сначала проверьте текущий журнал "
+                "и завершите восстановление. Новая сортировка не запущена."
+            )
+            logger.warning(message)
+            messagebox.showwarning("Требуется проверить журнал", message, parent=self)
+            return
+
+        analysis_result = self.last_analysis_for_selected_path
+        confirmation = build_sort_confirmation_message(path, analysis_result)
+        if not messagebox.askyesno(
+            "Подтверждение сортировки",
+            confirmation,
+            icon="warning",
+            default=messagebox.NO,
+            parent=self,
+        ):
+            logger.info("Пользователь отменил запуск сортировки.")
+            return
+
+        if not self._try_acquire_sort_lock():
+            return
+        self._last_analysis = None
+        self._active_operation_path = None
         self.cancel_event.clear()
         self.operation_state = "Sorting"
         self.last_status_text = "Сортировка выполняется. Файлы перемещаются по правилам конфигурации."
@@ -346,6 +421,8 @@ class SmartSorterApp(ctk.CTk):
         path = self._validate_operation_path()
         if path is None or not self._try_acquire_sort_lock():
             return
+        self._last_analysis = None
+        self._active_operation_path = path
         self.cancel_event.clear()
         self.operation_state = "Scanning"
         self.last_status_text = "Предварительный анализ выполняется. Файлы не перемещаются."
@@ -406,14 +483,24 @@ class SmartSorterApp(ctk.CTk):
     def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
         self._release_sort_lock()
         if self._closing:
+            self._active_operation_path = None
             self._finish_close_when_idle()
             return
 
         cancelled = self.cancel_event.is_set()
+        completed_path = self._active_operation_path
+        self._active_operation_path = None
         self.last_result = {
             "moved": moved, "errors": errors, "skipped": skipped,
             "duplicates": duplicates, "dry_run": dry_run, "cancelled": cancelled,
         }
+        if dry_run and not cancelled and completed_path and not errors:
+            self._last_analysis = {
+                "path": completed_path,
+                "result": dict(self.last_result),
+            }
+        elif not dry_run:
+            self._last_analysis = None
         self.progress_bar.stop()
         self.progress_bar.set(1.0)
         if dry_run and not cancelled:
