@@ -323,7 +323,7 @@ def _sort_directory_unlocked(
 
     if cancel_flag is not None and cancel_flag.is_set():
         logger.info("Сортировка отменена до публикации журнала; план отброшен.")
-        return 0, 0, skipped_count, 0
+        return 0, error_count, skipped_count, 0
 
     if planned:
         from .undo import write_sort_log
