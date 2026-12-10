@@ -120,6 +120,9 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 ### Task 1: Shared non-mutating sort planner
 
+**Execution record (2026-12-10):** The shared planner and sorter integration are implemented on `main`. Windows CI verified the complete v4 suite with **184 passed** on the latest planner-hardening source commit. The packaged executable, installer build, artifact verification, and install/smoke/uninstall checks also passed on the preceding source commit; the latest source commit is undergoing the same full workflow. The standalone pre-implementation red phase in Step 2 was not run separately because this session had no local checkout. The first remote CI execution exposed two issues (Project Protection analysis logging and a shared temporary-path assertion); both were corrected. This is a documented TDD-process deviation, not a claim that the red phase was performed.
+
+
 **Files:**
 - Create: `SmartSorterPro_v4/core/sort_plan.py`
 - Modify: `SmartSorterPro_v4/core/sorter.py`
@@ -134,7 +137,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - `PlanSummary` counters are derived from the exact row/outcome collection; do not maintain a second independent counter path.
 - Existing public `sort_directory(...)` callers remain compatible unless a narrowly scoped adapter change is required and all callers/tests are updated.
 
-- [ ] **Step 1: Write failing planner model and safety tests**
+- [x] **Step 1: Write failing planner model and safety tests**
   
   Add tests for:
   - immutable plan and row values;
@@ -156,15 +159,15 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```
   Expected: FAIL because the planner contract is not implemented.
 
-- [ ] **Step 3: Implement immutable plan models and planner**
+- [x] **Step 3: Implement immutable plan models and planner**
   
   Implement `PreviewItem`, `PlanSummary`, `SortPlan` and `build_sort_plan(...)` in `core/sort_plan.py`. Reuse the current classifier, duplicate checks, Project Protection, ignore rules and path utilities. Do not copy classifier logic into the GUI.
 
-- [ ] **Step 4: Make dry-run and real sorting consume the shared plan**
+- [x] **Step 4: Make dry-run and real sorting consume the shared plan**
   
   Refactor `sort_directory(...)` in `core/sorter.py` to build the shared plan. Dry-run returns legacy-compatible counters derived from `PlanSummary`. Real execution consumes planned decisions but revalidates each source and destination immediately before mutation. Preserve no-overwrite, root containment, quarantine and journal publication behavior.
 
-- [ ] **Step 5: Run planner and existing safety tests**
+- [x] **Step 5: Run planner and existing safety tests**
   
   Run:
   ```powershell
@@ -173,7 +176,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```
   Expected: all targeted tests and the v4 suite pass; unchanged fixture decisions match between preview and execution plan.
 
-- [ ] **Step 6: Commit the shared planning service**
+- [x] **Step 6: Commit the shared planning service**
   
   ```powershell
   git add SmartSorterPro_v4/core/sort_plan.py SmartSorterPro_v4/core/sorter.py SmartSorterPro_v4/tests/test_sort_plan.py
