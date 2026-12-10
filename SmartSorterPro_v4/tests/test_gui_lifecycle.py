@@ -241,7 +241,7 @@ def test_poll_monitor_periodically_rechecks_unchanged_folder(tmp_path):
     monitor.stop()
 
 
-def test_gui_logging_handler_accepts_info_records():
+def test_gui_logging_handler_accepts_info_records(tmp_path, monkeypatch):
     from gui.app import logger as app_logger
 
     class FakeTextbox:
@@ -251,15 +251,24 @@ def test_gui_logging_handler_accepts_info_records():
         textbox_logs = FakeTextbox()
 
     previous_level = app_logger.level
+    previous_handlers = list(app_logger.handlers)
+    monkeypatch.setenv("APPDATA", str(tmp_path))
     app = FakeApp()
     SmartSorterApp._setup_logging(app)
     try:
         assert app_logger.level == logging.INFO
         assert app.log_handler.level == logging.INFO
+        assert app.file_log_handler is not None
+        assert app.file_log_handler.baseFilename.startswith(str(tmp_path))
     finally:
-        app_logger.removeHandler(app.log_handler)
-        app.log_handler.close()
+        for handler in (app.log_handler, app.file_log_handler):
+            if handler is not None:
+                app_logger.removeHandler(handler)
+                handler.close()
         app_logger.setLevel(previous_level)
+        for handler in previous_handlers:
+            if handler not in app_logger.handlers:
+                app_logger.addHandler(handler)
 
 
 def test_close_drains_worker_completion_event_before_destroy():
