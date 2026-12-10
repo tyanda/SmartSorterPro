@@ -900,10 +900,15 @@ class SmartSorterApp(ctk.CTk):
             if started is not None and time.monotonic() - started >= 10:
                 if not getattr(self, "_close_warning_shown", False):
                     self._close_warning_shown = True
-                    logger.warning(
+                    warning = (
                         "Завершение приложения занимает больше 10 секунд. "
                         "Окно останется открытым до безопасной остановки фоновых потоков."
                     )
+                    logger.warning(warning)
+                    try:
+                        messagebox.showwarning("Завершение приложения", warning)
+                    except tk.TclError:
+                        logger.debug("Не удалось показать предупреждение о завершении")
             delay = 1000 if getattr(self, "_close_warning_shown", False) else 100
             schedule_poll = getattr(self, "_schedule_close_poll", None)
             if callable(schedule_poll):
