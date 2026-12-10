@@ -426,7 +426,10 @@ class SmartSorterApp(ctk.CTk):
 
         if not self._try_acquire_sort_lock():
             return
+        operation_id = uuid.uuid4().hex
+        self._active_operation_id = operation_id
         self._last_analysis = None
+        self._last_sort_plan = None
         self._active_operation_path = None
         self.cancel_event.clear()
         self.operation_state = "Sorting"
@@ -435,14 +438,21 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
+        self.shell.set_operation_state(
+            operation_id, "Sorting", self.last_status_text,
+            cancellable=True, progress=0.0,
+        )
         save_last_directory(path)
-        self._start_worker(self._run_sorting, (path, False))
+        self._start_worker(self._run_sorting, (path, False, operation_id))
 
     def start_analysis_thread(self):
         path = self._validate_operation_path()
         if path is None or not self._try_acquire_sort_lock():
             return
+        operation_id = uuid.uuid4().hex
+        self._active_operation_id = operation_id
         self._last_analysis = None
+        self._last_sort_plan = None
         self._active_operation_path = path
         self.cancel_event.clear()
         self.operation_state = "Scanning"
@@ -451,8 +461,12 @@ class SmartSorterApp(ctk.CTk):
         self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
         self.progress_bar.set(0.0)
+        self.shell.set_operation_state(
+            operation_id, "Scanning", self.last_status_text,
+            cancellable=True, progress=0.0,
+        )
         save_last_directory(path)
-        self._start_worker(self._run_sorting, (path, True))
+        self._start_worker(self._run_analysis, (path, operation_id))
 
     def cancel_sorting(self):
         if (
@@ -462,11 +476,55 @@ class SmartSorterApp(ctk.CTk):
             return
         self.cancel_event.set()
         self.operation_state = "Cancelling"
-        self.last_status_text = "Запрос отмены отправлен. Операция завершится после безопасной точки остановки."
+        self.last_status_text = (
+            "Запрос отмены отправлен. Операция завершится после безопасной точки остановки."
+        )
+        operation_id = self._active_operation_id
+        self.shell.set_operation_state(
+            operation_id, "Cancelling", self.last_status_text, cancellable=False
+        )
         logger.info("Отмена операции запрошена пользователем.")
         self.refresh_views()
 
-    def _run_sorting(self, path: str, dry_run: bool):
+    def _run_analysis(self, path: str, operation_id: str):
+        try:
+            def update_progress(value):
+                self._queue_progress_update(
+                    operation_id,
+                    value,
+                    "Построение предварительного плана сортировки…",
+                    state="Scanning",
+                    cancellable=not self.cancel_event.is_set(),
+                )
+
+            plan = build_sort_plan(
+                path,
+                cancel_flag=self.cancel_event,
+                progress_callback=update_progress,
+            )
+        except Exception as exc:
+            logger.exception("Критическая ошибка при построении плана сортировки")
+            row = PreviewItem(
+                source_path=path,
+                source_name=os.path.basename(path) or path,
+                category=None,
+                destination_path=None,
+                reason="Analysis failed",
+                outcome="error",
+                error=str(exc),
+            )
+            plan = SortPlan(
+                root_path=os.path.abspath(path),
+                rows=(row,),
+                summary=PlanSummary.from_rows((row,)),
+                status="failed",
+                errors=(str(exc),),
+            )
+        self._ui_event_dispatcher.publish(
+            UIEvent(UI_EVENT_ANALYSIS_DONE, (plan, operation_id))
+        )
+
+    def _run_sorting(self, path: str, dry_run: bool, operation_id: str | None = None):
         try:
             start_time = time.perf_counter()
             try:
@@ -480,8 +538,20 @@ class SmartSorterApp(ctk.CTk):
                 logger.warning("Не удалось подсчитать файлы перед сортировкой: %s", scan_error)
                 files_found = 0
 
+            state = "Scanning" if dry_run else "Sorting"
+
             def update_progress(value):
-                self._queue_progress_update(value)
+                if dry_run:
+                    message = "Выполняется предварительный анализ…"
+                elif value < 0.7:
+                    message = "Планирование перемещений…"
+                else:
+                    message = "Перемещение файлов…"
+                self._queue_progress_update(
+                    operation_id, value, message,
+                    state=state,
+                    cancellable=not self.cancel_event.is_set(),
+                )
 
             moved, errors, skipped, duplicates = sort_directory(
                 path, silent=False, dry_run=dry_run,
@@ -493,24 +563,35 @@ class SmartSorterApp(ctk.CTk):
                 UIEvent(UI_EVENT_STATS, (files_found, duplicates, errors, speed))
             )
             self._ui_event_dispatcher.publish(
-                UIEvent(UI_EVENT_SORTING_DONE, (moved, errors, skipped, duplicates, dry_run))
+                UIEvent(
+                    UI_EVENT_SORTING_DONE,
+                    (moved, errors, skipped, duplicates, dry_run, operation_id),
+                )
             )
         except Exception:
             logger.exception("Критическая ошибка при обработке папки")
             self._ui_event_dispatcher.publish(
-                UIEvent(UI_EVENT_SORTING_DONE, (0, 1, 0, 0, dry_run))
+                UIEvent(UI_EVENT_SORTING_DONE, (0, 1, 0, 0, dry_run, operation_id))
             )
 
-    def _sorting_done(self, moved: int, errors: int, skipped: int, duplicates: int, dry_run: bool):
+    def _sorting_done(
+        self, moved: int, errors: int, skipped: int, duplicates: int,
+        dry_run: bool, operation_id: str | None = None,
+    ):
+        active_id = getattr(self, "_active_operation_id", None)
+        if operation_id is not None and active_id is not None and operation_id != active_id:
+            return
         self._release_sort_lock()
         if self._closing:
             self._active_operation_path = None
+            self._active_operation_id = None
             self._finish_close_when_idle()
             return
 
         cancelled = self.cancel_event.is_set()
         completed_path = self._active_operation_path
         self._active_operation_path = None
+        self._active_operation_id = None
         self.last_result = {
             "moved": moved, "errors": errors, "skipped": skipped,
             "duplicates": duplicates, "dry_run": dry_run, "cancelled": cancelled,
@@ -522,8 +603,10 @@ class SmartSorterApp(ctk.CTk):
             }
         elif not dry_run:
             self._last_analysis = None
+            self._last_sort_plan = None
         self.progress_bar.stop()
-        self.progress_bar.set(1.0)
+        if not cancelled:
+            self.progress_bar.set(1.0)
         if dry_run and not cancelled:
             self.operation_state = "PreviewReady"
             self.last_status_text = (
@@ -551,6 +634,80 @@ class SmartSorterApp(ctk.CTk):
                 f"Сортировка завершена: перемещено {moved}, дубликатов в карантине {duplicates}, "
                 f"пропущено {skipped}."
             )
+        self.shell.set_operation_state(
+            None, self.operation_state, self.last_status_text,
+            cancellable=False, progress=1.0 if not cancelled else None,
+        )
+        logger.info(self.last_status_text)
+        self.set_gui_state("normal")
+
+    def _analysis_done(self, plan: SortPlan, operation_id: str | None = None):
+        active_id = getattr(self, "_active_operation_id", None)
+        if operation_id is not None and active_id is not None and operation_id != active_id:
+            return
+        self._release_sort_lock()
+        if self._closing:
+            self._active_operation_path = None
+            self._active_operation_id = None
+            self._finish_close_when_idle()
+            return
+
+        cancelled = plan.status == "cancelled" or self.cancel_event.is_set()
+        self._active_operation_path = None
+        self._active_operation_id = None
+        self._last_sort_plan = plan
+        summary = plan.summary
+        result = {
+            "moved": summary.moved,
+            "planned": summary.planned,
+            "errors": summary.errors,
+            "skipped": summary.skipped,
+            "duplicates": summary.quarantined,
+            "dry_run": True,
+            "cancelled": cancelled,
+        }
+        self.last_result = dict(result)
+        if not cancelled and plan.status in {"complete", "partial"}:
+            self._last_analysis = {"path": plan.root_path, "result": dict(result)}
+        else:
+            self._last_analysis = None
+
+        self.progress_bar.stop()
+        if plan.status in {"complete", "partial"} and not cancelled:
+            self.progress_bar.set(1.0)
+
+        if cancelled:
+            self.operation_state = "Cancelled"
+            self.last_status_text = (
+                f"Анализ отменён. Неполный план не будет использован для сортировки. "
+                f"Успело сформироваться строк: {len(plan.rows)}."
+            )
+        elif plan.status == "failed":
+            self.operation_state = "Failed"
+            self.last_status_text = (
+                plan.errors[0] if plan.errors else "Не удалось выполнить анализ выбранной папки."
+            )
+        elif plan.status == "partial":
+            self.operation_state = "PartiallyCompleted"
+            self.last_status_text = (
+                f"Анализ завершён частично: к перемещению {summary.planned}, "
+                f"дубликатов {summary.quarantined}, ошибок {summary.errors}, "
+                f"пропущено {summary.skipped}."
+            )
+        else:
+            self.operation_state = "PreviewReady"
+            self.last_status_text = (
+                f"Анализ завершён: к перемещению {summary.planned}, "
+                f"дубликатов {summary.quarantined}, пропущено {summary.skipped}, "
+                f"ошибок {summary.errors}."
+            )
+        self.shell.set_operation_state(
+            None,
+            self.operation_state,
+            self.last_status_text,
+            cancellable=False,
+            progress=1.0 if not cancelled and plan.status in {"complete", "partial"} else None,
+        )
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
