@@ -419,6 +419,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
 ):
     import gui.app as app_module
     from core import sorter
+    import core.operation_lock as operation_lock
 
     app = MonitorHarness(tmp_path)
     monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
@@ -429,6 +430,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     old_finished = threading.Event()
     allow_old_finish = threading.Event()
     new_attempted = threading.Event()
+    new_lock_confirmed_busy = threading.Event()
     new_started = threading.Event()
 
     calls = []
@@ -441,14 +443,25 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     worker_errors = []
     second_event = None
     real_sort_directory = app_module.sort_directory
-    real_filesystem_operation = sorter.filesystem_operation
+    real_lock = operation_lock._FILESYSTEM_OPERATION_LOCK
 
-    @contextmanager
-    def observed_filesystem_operation():
-        with real_filesystem_operation():
+    class ObservedFilesystemLock:
+        def __enter__(self):
+            if threading.current_thread().name == "new-monitor-generation":
+                # A non-blocking probe proves the old generation still owns
+                # the actual process-wide lock before this thread blocks.
+                if real_lock.acquire(blocking=False):
+                    real_lock.release()
+                    raise AssertionError("filesystem lock was unexpectedly free")
+                new_lock_confirmed_busy.set()
+            real_lock.acquire()
             if threading.current_thread().name == "new-monitor-generation":
                 record_order("new_enter")
-            yield
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            real_lock.release()
+            return False
 
     def controlled_sort_unlocked(_path, **kwargs):
         cancel_flag = kwargs["cancel_flag"]
@@ -481,7 +494,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     # Keep the real sort_directory wrapper and its filesystem_operation lock.
     # Only replace the unlocked filesystem implementation used underneath it.
     monkeypatch.setattr(sorter, "_sort_directory_unlocked", controlled_sort_unlocked)
-    monkeypatch.setattr(sorter, "filesystem_operation", observed_filesystem_operation)
+    monkeypatch.setattr(operation_lock, "_FILESYSTEM_OPERATION_LOCK", ObservedFilesystemLock())
     monkeypatch.setattr(app_module, "sort_directory", tracked_sort_directory)
 
     old_monitor = _start(app)
@@ -511,6 +524,9 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
         # The new callback reaches the real serialization wrapper while the
         # cancelled old operation still owns filesystem_operation().
         assert new_attempted.wait(2), "new generation did not attempt sorting"
+        assert new_lock_confirmed_busy.wait(2), (
+            "new generation did not prove the real filesystem lock was held"
+        )
         assert old_cancelled.wait(2), "old generation did not observe cancellation"
 
         allow_old_finish.set()
