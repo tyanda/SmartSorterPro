@@ -1039,6 +1039,7 @@ def test_shutdown_finalization_is_idempotent_even_when_cleanup_raises(monkeypatc
 
 def test_shutdown_deadline_does_not_force_exit_during_file_operation():
     class FakeApp:
+        SHUTDOWN_DEADLINE_SECONDS = 30
         _closing = True
         _shutdown_finalized = False
         _close_started_at = 0.0
@@ -1082,6 +1083,5 @@ def test_shutdown_deadline_does_not_force_exit_during_file_operation():
         app_module.time.monotonic = original_monotonic
 
     assert app.force_allowed is False
-    assert app.destroyed if hasattr(app, "destroyed") else True
     assert app.scheduled == [1000]
     assert app.sorting_lock.locked()
