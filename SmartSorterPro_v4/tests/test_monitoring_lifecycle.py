@@ -174,15 +174,18 @@ def test_monitor_transition_waits_until_old_callback_finishes_before_starting_ne
 
     app = FakeApp()
     app.poll_monitor._lock.acquire()
-    assert SmartSorterApp._begin_monitor_transition(app, "Watchdog") is True
-    worker = app._monitor_transition_thread
-
-    assert app._monitor_state == "Stopping"
-    assert app.started_modes == []
-    assert worker.is_alive()
-
-    app.poll_monitor._lock.release()
-    worker.join(timeout=1)
+    worker = None
+    try:
+        assert SmartSorterApp._begin_monitor_transition(app, "Watchdog") is True
+        worker = app._monitor_transition_thread
+        assert app._monitor_state == "Stopping"
+        assert app.started_modes == []
+        assert worker.is_alive()
+    finally:
+        if app.poll_monitor._lock.locked():
+            app.poll_monitor._lock.release()
+    assert worker is not None
+    worker.join(timeout=2)
     assert not worker.is_alive()
 
     SmartSorterApp._dispatch_ui_events(app)
@@ -359,7 +362,9 @@ def test_window_close_waits_for_monitor_transition_worker():
             self.sorting_lock = threading.Lock()
             self.poll_monitor = FakeMonitor()
             self.watchdog_monitor = FakeMonitor()
-            self._monitor_transition_thread = threading.Thread(target=finished.wait)
+            self._monitor_transition_thread = threading.Thread(
+                target=finished.wait, daemon=True
+            )
             self._monitor_transition_thread.start()
             self._closing = True
             self._ui_event_dispatcher = UIEventDispatcher()
@@ -376,13 +381,14 @@ def test_window_close_waits_for_monitor_transition_worker():
             self.destroyed = True
 
     app = FakeApp()
-    SmartSorterApp._finish_close_when_idle(app)
+    try:
+        SmartSorterApp._finish_close_when_idle(app)
+        assert not app.destroyed
+        assert len(app.callbacks) == 1
+    finally:
+        finished.set()
+        app._monitor_transition_thread.join(timeout=1)
 
-    assert not app.destroyed
-    assert len(app.callbacks) == 1
-
-    finished.set()
-    app._monitor_transition_thread.join(timeout=1)
+    assert not app._monitor_transition_thread.is_alive()
     app.callbacks.pop(0)()
-
     assert app.destroyed
