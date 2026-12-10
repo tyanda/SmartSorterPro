@@ -130,6 +130,7 @@ def test_plan_marks_unsafe_classifier_destination_as_error(tmp_path, monkeypatch
 
     plan = build_sort_plan(str(tmp_path))
 
+    assert plan.status == "partial"
     assert plan.summary.errors == 1
     assert plan.rows[0].outcome == "error"
     assert source.read_bytes() == b"photo"
