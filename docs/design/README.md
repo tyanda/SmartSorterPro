@@ -18,6 +18,8 @@ This directory is the source of truth for the SmartSorterPro UI UI/UX system, im
 
 ## Latest follow-up
 
+- [UI/UX expansion baseline — 2026-12-10](./SMARTSORTERPRO_UI_UX_EXPANSION_BASELINE_2026-12-10.md)
+
 - [Operation confirmation and journal guard](./SMARTSORTERPRO_UI_UX_OPERATION_GUARDS_2026-12-10.md)
 
 ## Verified baseline
