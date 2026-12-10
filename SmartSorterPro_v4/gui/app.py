@@ -32,6 +32,7 @@ from gui.views.analysis import AnalysisView
 from gui.views.sorting import SortingView
 from gui.views.protection import ProtectionView
 from gui.views.history import HistoryView
+from gui.views.recovery import RecoveryView
 from gui.views.monitoring import MonitoringView
 from gui.views.settings import SettingsView
 from gui.theme.tokens import COLORS, WINDOW
@@ -164,6 +165,7 @@ class SmartSorterApp(ctk.CTk):
             "sorting": SortingView(host, self),
             "protection": ProtectionView(host, self),
             "history": HistoryView(host, self),
+            "recovery": RecoveryView(host, self),
             "monitoring": MonitoringView(host, self),
             "settings": SettingsView(host, self),
         }
