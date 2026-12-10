@@ -94,6 +94,7 @@ class SmartSorterApp(ctk.CTk):
         self._close_warning_shown = False
         self._shutdown_finalized = False
         self._shutdown_prompt = None
+        self._shutdown_force_allowed = None
         self._watchdog_stop_locks = []
         self._watchdog_finalizers_inflight = set()
         self._watchdog_retry_state = {}
@@ -963,12 +964,16 @@ class SmartSorterApp(ctk.CTk):
         if getattr(self, "_shutdown_prompt", None) is not None:
             try:
                 if self._shutdown_prompt.winfo_exists():
-                    return
+                    if self._shutdown_force_allowed == force_allowed:
+                        return
+                    self._shutdown_prompt.destroy()
             except tk.TclError:
                 pass
+            self._shutdown_prompt = None
 
         try:
             prompt = ctk.CTkToplevel(self)
+            self._shutdown_force_allowed = force_allowed
             self._shutdown_prompt = prompt
             prompt.title("Завершение SmartSorterPro")
             prompt.geometry("470x190")
@@ -1055,11 +1060,10 @@ class SmartSorterApp(ctk.CTk):
                 started = getattr(self, "_close_started_at", None)
                 elapsed = time.monotonic() - started if started is not None else 0
                 if elapsed >= self.SHUTDOWN_DEADLINE_SECONDS:
-                    if not getattr(self, "_close_warning_shown", False):
-                        self._close_warning_shown = True
-                        self._show_shutdown_timeout(
-                            force_allowed=not operation_busy and not callback_busy
-                        )
+                    self._close_warning_shown = True
+                    self._show_shutdown_timeout(
+                        force_allowed=not operation_busy and not callback_busy
+                    )
                 self._schedule_close_poll(1000 if elapsed >= 10 else 100)
                 return
 
