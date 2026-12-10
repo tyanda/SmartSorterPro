@@ -61,12 +61,12 @@ def build_sort_confirmation_message(path: str, analysis_result: dict | None = No
         lines.extend([
             "",
             "Последний предварительный анализ этой папки:",
-            f"К перемещению: {analysis_result.get('moved', 0)}",
+            f"К перемещению: {analysis_result.get('planned', analysis_result.get('moved', 0))}",
             f"Дубликаты: {analysis_result.get('duplicates', 0)}",
             f"Пропущено: {analysis_result.get('skipped', 0)}",
             f"Ошибки: {analysis_result.get('errors', 0)}",
             "",
-            "Это результат последнего dry-run. Если содержимое папки изменилось, "
+            "Это результат последнего предварительного плана. Если содержимое папки изменилось, "
             "фактические значения могут отличаться.",
         ])
     lines.extend(["", "Начать сортировку?"])
@@ -202,7 +202,7 @@ class SmartSorterApp(ctk.CTk):
 
     @property
     def last_analysis_for_selected_path(self) -> dict | None:
-        """Return the last successful dry-run only when it matches the selected folder."""
+        """Return the last complete or partial plan summary for the selected folder."""
         analysis = self._last_analysis
         if not analysis or not self.selected_path:
             return None
