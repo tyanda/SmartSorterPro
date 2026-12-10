@@ -579,7 +579,7 @@ class SmartSorterApp(ctk.CTk):
         dry_run: bool, operation_id: str | None = None,
     ):
         active_id = getattr(self, "_active_operation_id", None)
-        if operation_id is not None and active_id is not None and operation_id != active_id:
+        if operation_id is not None and operation_id != active_id:
             return
         self._release_sort_lock()
         if self._closing:
