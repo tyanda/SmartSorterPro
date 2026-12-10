@@ -646,7 +646,7 @@ class SmartSorterApp(ctk.CTk):
 
     def _analysis_done(self, plan: SortPlan, operation_id: str | None = None):
         active_id = getattr(self, "_active_operation_id", None)
-        if operation_id is not None and active_id is not None and operation_id != active_id:
+        if operation_id is not None and operation_id != active_id:
             return
         self._release_sort_lock()
         if self._closing:
@@ -757,7 +757,7 @@ class SmartSorterApp(ctk.CTk):
         self, restored: int, errors: int, operation_id: str | None = None
     ):
         active_id = getattr(self, "_active_operation_id", None)
-        if operation_id is not None and active_id is not None and operation_id != active_id:
+        if operation_id is not None and operation_id != active_id:
             return
         self._release_sort_lock()
         self._active_operation_id = None
