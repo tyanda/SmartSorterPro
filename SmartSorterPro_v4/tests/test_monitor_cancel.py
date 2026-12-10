@@ -428,11 +428,15 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     old_finished = threading.Event()
     allow_old_finish = threading.Event()
     new_attempted = threading.Event()
-    new_waiting_for_filesystem_lock = threading.Event()
     new_started = threading.Event()
 
     calls = []
     calls_lock = threading.Lock()
+    order = []
+    order_lock = threading.Lock()
+    def record_order(value):
+        with order_lock:
+            order.append(value)
     worker_errors = []
     second_event = None
     real_sort_directory = app_module.sort_directory
@@ -440,11 +444,9 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
 
     @contextmanager
     def observed_filesystem_operation():
-        if threading.current_thread().name == "new-monitor-generation":
-            # Signal from inside the actual serialization boundary, immediately
-            # before acquiring the process-wide filesystem lock.
-            new_waiting_for_filesystem_lock.set()
         with real_filesystem_operation():
+            if threading.current_thread().name == "new-monitor-generation":
+                record_order("new_enter")
             yield
 
     def controlled_sort_unlocked(_path, **kwargs):
@@ -454,12 +456,14 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
             call_number = len(calls)
 
         if call_number == 1:
+            record_order("old_enter")
             old_started.set()
             if not cancel_flag.wait(2):
                 worker_errors.append("old generation did not receive cancellation")
             old_cancelled.set()
             if not allow_old_finish.wait(2):
                 worker_errors.append("old generation was not released")
+            record_order("old_exit")
             old_finished.set()
         elif call_number == 2:
             new_started.set()
@@ -506,14 +510,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
         # The new callback reaches the real serialization wrapper while the
         # cancelled old operation still owns filesystem_operation().
         assert new_attempted.wait(2), "new generation did not attempt sorting"
-        assert new_waiting_for_filesystem_lock.wait(2), (
-            "new generation did not reach the filesystem serialization boundary"
-        )
         assert old_cancelled.wait(2), "old generation did not observe cancellation"
-        assert not new_started.is_set(), (
-            "new generation entered the unlocked sorter while old generation "
-            "still owned the filesystem lock"
-        )
 
         allow_old_finish.set()
         assert old_finished.wait(2), "old generation did not finish"
@@ -530,6 +527,9 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
         assert first_event.is_set()
         assert not second_event.is_set()
         assert worker_errors == []
+        assert order == ["old_enter", "old_exit", "new_enter"], (
+            f"filesystem operation order was not serialized: {order}"
+        )
     finally:
         allow_old_finish.set()
         first_event.set()
@@ -564,7 +564,9 @@ def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_pa
 
     real_start = threading.Thread.start
     def fail_stop_worker(thread):
-        raise RuntimeError("simulated thread resource exhaustion")
+        if thread.name == "watchdog-stop-worker":
+            raise RuntimeError("simulated thread resource exhaustion")
+        return real_start(thread)
     monkeypatch.setattr(threading.Thread, "start", fail_stop_worker)
 
     SmartSorterApp.toggle_monitoring(app)
@@ -572,9 +574,7 @@ def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_pa
 
     assert stopped_with_wait == [False]
     assert app.current_monitor_event is None
-    assert not app._retired_monitor_locks or all(
-        not lock.locked() for lock in app._retired_monitor_locks
-    )
+    assert app._retired_monitor_locks == []
 
 
 def test_polling_stop_cancels_real_scheduled_job(tmp_path, monkeypatch):
@@ -621,13 +621,19 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
             self.stopped = False
         def start(self, _path):
             raise RuntimeError("simulated observer startup failure")
-        def stop(self):
+        def stop(self, *, wait=True):
             self.stopped = True
+            self.wait = wait
 
+    instances = []
     app = MonitorHarness(tmp_path)
     app.config["monitoring"]["use_watchdog"] = True
     monkeypatch.setattr(app_module, "WATCHDOG_AVAILABLE", True)
-    monkeypatch.setattr(app_module, "WatchdogMonitor", FailingWatchdogMonitor)
+    monkeypatch.setattr(
+        app_module,
+        "WatchdogMonitor",
+        lambda callback: instances.append(FailingWatchdogMonitor(callback)) or instances[-1],
+    )
     errors = []
     monkeypatch.setattr(app_module.messagebox, "showerror",
                         lambda *args: errors.append(args))
@@ -639,3 +645,5 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
     assert app.watchdog_monitor is None
     assert not app.is_monitoring
     assert errors
+    assert instances[0].stopped
+    assert instances[0].wait is False
