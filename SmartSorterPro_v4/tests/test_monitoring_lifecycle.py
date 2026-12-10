@@ -160,6 +160,9 @@ def test_monitor_transition_waits_until_old_callback_finishes_before_starting_ne
         def refresh_views(self):
             pass
 
+        def _stop_monitor_worker(self, *args):
+            SmartSorterApp._stop_monitor_worker(self, *args)
+
         def _start_monitor(self, mode):
             self.started_modes.append(mode)
             self._active_monitor_mode = mode
@@ -228,6 +231,9 @@ def test_failed_monitor_stop_never_starts_requested_replacement():
 
         def refresh_views(self):
             pass
+
+        def _stop_monitor_worker(self, *args):
+            SmartSorterApp._stop_monitor_worker(self, *args)
 
         def _start_monitor(self, mode):
             self.started_modes.append(mode)
