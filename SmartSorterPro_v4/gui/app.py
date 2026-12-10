@@ -889,6 +889,10 @@ class SmartSorterApp(ctk.CTk):
     ) -> bool:
         if not operation_id:
             return False
+        if self.cancel_event.is_set():
+            state = "Cancelling"
+            message = "Ожидание безопасной остановки…"
+            cancellable = False
         try:
             progress = (
                 None if value is None
