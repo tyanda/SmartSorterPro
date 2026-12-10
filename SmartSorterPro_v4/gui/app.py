@@ -878,7 +878,9 @@ class SmartSorterApp(ctk.CTk):
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
 
-        self._retry_pending_watchdog_stops()
+        retry_pending = getattr(self, "_retry_pending_watchdog_stops", None)
+        if callable(retry_pending):
+            retry_pending()
 
         lock_guard = getattr(self, "_monitor_locks_guard", None)
         if lock_guard is not None:
@@ -902,7 +904,12 @@ class SmartSorterApp(ctk.CTk):
                         "Завершение приложения занимает больше 10 секунд. "
                         "Окно останется открытым до безопасной остановки фоновых потоков."
                     )
-            self._schedule_close_poll(1000 if getattr(self, "_close_warning_shown", False) else 100)
+            delay = 1000 if getattr(self, "_close_warning_shown", False) else 100
+            schedule_poll = getattr(self, "_schedule_close_poll", None)
+            if callable(schedule_poll):
+                schedule_poll(delay)
+            else:
+                self.after(delay, self._finish_close_when_idle)
             return
 
         prune_locks = getattr(self, "_prune_retired_monitor_locks", None)
