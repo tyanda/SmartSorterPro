@@ -61,7 +61,7 @@ def test_window_close_waits_for_sorting_and_monitor_locks():
 
 
 def test_window_close_waits_for_watchdog_callback_lock():
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self.sorting_lock = threading.Lock()
             self.poll_monitor = type("Monitor", (), {"_lock": threading.Lock()})()
@@ -118,7 +118,7 @@ def test_gui_progress_updates_are_coalesced_and_drained_on_ui_thread():
         def drain(self):
             return []
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self._progress_lock = threading.Lock()
             self._pending_progress = None
@@ -176,7 +176,7 @@ def test_gui_stats_report_real_counts_errors_and_speed():
         def configure(self, *, text):
             self.text = text
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self.stats_labels = {
                 name: FakeLabel()
@@ -265,7 +265,7 @@ def test_gui_logging_handler_accepts_info_records(tmp_path, monkeypatch):
     class FakeTextbox:
         pass
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         textbox_logs = FakeTextbox()
 
     previous_level = app_logger.level
@@ -292,7 +292,7 @@ def test_gui_logging_handler_accepts_info_records(tmp_path, monkeypatch):
 def test_close_drains_worker_completion_event_before_destroy():
     from gui.services.ui_event_dispatcher import UIEvent, UIEventDispatcher, UI_EVENT_SORTING_DONE
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self.sorting_lock = threading.Lock()
             self.sorting_lock.acquire()
@@ -338,7 +338,7 @@ def test_ui_event_dispatcher_routes_results_to_main_thread_handlers():
         UI_EVENT_UNDO_DONE,
     )
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self._closing = False
             self._ui_event_dispatcher = UIEventDispatcher()
@@ -372,7 +372,7 @@ def test_ui_event_dispatcher_routes_results_to_main_thread_handlers():
 def test_folder_dialog_is_blocked_while_monitoring(monkeypatch):
     import gui.app as app_module
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         sorting_in_progress = False
         is_monitoring = True
 
@@ -386,7 +386,7 @@ def test_folder_dialog_is_blocked_while_monitoring(monkeypatch):
 
 
 def test_drag_drop_is_blocked_while_sorting():
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         sorting_in_progress = True
         is_monitoring = False
 
@@ -430,7 +430,7 @@ def test_shutdown_always_destroys_window_when_log_cleanup_fails(monkeypatch):
             self.closed = True
             raise RuntimeError("simulated dispatcher close failure")
 
-    class FakeApp:
+    class FakeApp(_ShutdownHarness):
         def __init__(self):
             self.current_monitor_event = None
             self._monitor_locks_guard = threading.Lock()
