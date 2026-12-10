@@ -19,6 +19,9 @@ class _ShutdownHarness:
     def _log_shutdown_error(self, message):
         return SmartSorterApp._log_shutdown_error(self, message)
 
+    def _finalize_shutdown(self):
+        return SmartSorterApp._finalize_shutdown(self)
+
     def _schedule_close_poll(self, delay_ms=100):
         if getattr(self, "_close_poll_after_id", None) is not None:
             return
