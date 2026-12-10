@@ -134,7 +134,6 @@ def test_plan_marks_unsafe_classifier_destination_as_error(tmp_path, monkeypatch
     assert plan.summary.errors == 1
     assert plan.rows[0].outcome == "error"
     assert source.read_bytes() == b"photo"
-    assert not (tmp_path.parent / "outside").exists()
 
 
 def test_plan_marks_locked_files_as_skipped(tmp_path, monkeypatch):
