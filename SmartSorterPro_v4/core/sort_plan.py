@@ -321,16 +321,19 @@ def _build_sort_plan_unlocked(
                     except (UnsafePathError, OSError, ValueError) as exc:
                         add_error(task["source"], task["name"], exc)
                 elif action == "rename":
-                    base, ext = os.path.splitext(task["name"])
-                    counter = 1
-                    destination = task["destination"]
-                    while os.path.exists(destination):
-                        destination = safe_join_under_root(
-                            directory_path, *task["parts"], f"{base}_{counter}{ext}"
-                        )
-                        counter += 1
-                    task["destination"] = destination
-                    ready.append(task)
+                    try:
+                        base, ext = os.path.splitext(task["name"])
+                        counter = 1
+                        destination = task["destination"]
+                        while os.path.exists(destination):
+                            destination = safe_join_under_root(
+                                directory_path, *task["parts"], f"{base}_{counter}{ext}"
+                            )
+                            counter += 1
+                        task["destination"] = destination
+                        ready.append(task)
+                    except (UnsafePathError, OSError, ValueError) as exc:
+                        add_error(task["source"], task["name"], exc)
                 elif action == "error":
                     message = outcome[2] if len(outcome) > 2 else "Duplicate check failed"
                     add_error(task["source"], task["name"], message)
