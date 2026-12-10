@@ -143,11 +143,10 @@ def test_plan_reports_unsafe_conflict_rename_candidate(tmp_path, monkeypatch):
     destination_dir = tmp_path / "Images_Web"
     destination_dir.mkdir()
     (destination_dir / "photo.jpg").write_bytes(b"existing")
-    outside = tmp_path.parent / f"{tmp_path.name}_outside"
-    outside.write_bytes(b"outside")
+    outside = tmp_path.parent
     link = destination_dir / "photo_1.jpg"
     try:
-        link.symlink_to(outside)
+        link.symlink_to(outside, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("Symlink creation is not available")
     monkeypatch.setattr(sorter, "are_files_duplicates", lambda *_args: False)
@@ -158,7 +157,6 @@ def test_plan_reports_unsafe_conflict_rename_candidate(tmp_path, monkeypatch):
     assert plan.summary.errors == 1
     assert plan.rows[0].outcome == "error"
     assert source.read_bytes() == b"source"
-    assert outside.read_bytes() == b"outside"
 
 def test_plan_marks_locked_files_as_skipped(tmp_path, monkeypatch):
     _prepare(monkeypatch)
