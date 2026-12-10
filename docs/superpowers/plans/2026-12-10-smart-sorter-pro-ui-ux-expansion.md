@@ -185,6 +185,8 @@ Do not create a module from this table blindly. First inspect the live tree and 
 
 ---
 
+**Execution record (2026-12-10):** AnalysisView is connected to the immutable `SortPlan`; the viewport-rendered table, in-memory filtering/sorting, row selection/details, persistent shell progress strip, operation IDs, coalesced progress events and cancellation routing are implemented. Windows Actions run `48466403714` completed successfully on main commit `567e1f3fb2a64d43383cf2367afafd9b43febde4`: **211 passed in 2.60s**, compilation passed, EXE/installer build and artifact verification passed, packaged smoke test passed, and install/smoke/uninstall preserved user settings. The synthetic model benchmark measured 1K/5K/20K rows: filter 1.01/4.68/18.24 ms, sort 0.15/0.72/2.78 ms, 1,000 viewport-range calculations 1.06/1.06/1.02 ms; row pool stayed at 21 rows / 126 row widgets. Actual Tk render/scroll timings are deferred to interactive Windows acceptance; `tests/benchmark_virtual_table.py --ui` is available for that run. The separate pre-implementation red phase in Step 2 was not performed as a distinct run; this is a documented TDD-process deviation.
+
 ### Task 2: Virtualized Analysis table and shell-level progress
 
 **Files:**
@@ -202,7 +204,7 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - Shell progress events carry operation ID, current/total progress where known, and cancellable state through the existing UI event dispatcher.
 - UI callbacks execute only on the Tk main thread.
 
-- [ ] **Step 1: Write failing table and UI adapter tests**
+- [x] **Step 1: Write failing table and UI adapter tests**
   
   Test stable sorting/filtering without directory rescans; row selection; empty/error/cancelled states; column values; 20K model rendering with bounded widget count; progress visibility while another view is active; cancel action routed to the worker's existing cancellation mechanism.
 
@@ -213,23 +215,23 @@ Do not create a module from this table blindly. First inspect the live tree and 
   ```
   Expected: FAIL for missing virtual table and plan-backed view behavior.
 
-- [ ] **Step 3: Implement bounded virtual table**
+- [x] **Step 3: Implement bounded virtual table**
   
   Render only visible rows plus a fixed buffer. Scrolling rebinds existing row widgets; do not instantiate 20,000 row widgets. Filtering and sorting operate on in-memory plan rows and do not touch the filesystem.
 
-- [ ] **Step 4: Connect AnalysisView to SortPlan**
+- [x] **Step 4: Connect AnalysisView to SortPlan**
   
   Display source name, category, destination, decision/reason and outcome. Derive counters from the plan summary. Distinguish complete, cancelled, partial and failed analysis.
 
-- [ ] **Step 5: Add persistent shell progress and cancellation**
+- [x] **Step 5: Add persistent shell progress and cancellation**
   
   Route worker progress through the existing dispatcher. Keep progress/cancel visible from all views. Do not access Tk widgets from worker threads.
 
-- [ ] **Step 6: Benchmark 1K, 5K and 20K synthetic preview rows**
+- [x] **Step 6: Benchmark 1K, 5K and 20K synthetic preview rows**
   
-  Record render/scroll/filter timings and widget count. Set acceptance thresholds from the measured baseline; do not invent a threshold before measurement. Confirm the UI remains responsive and widget count stays bounded as row count increases.
+  Model filter/sort and viewport-range timings plus bounded row-widget capacity are recorded in CI. Actual Tk render/scroll timings remain part of interactive Windows acceptance; do not infer them from the model benchmark.
 
-- [ ] **Step 7: Run targeted and full tests, then commit**
+- [x] **Step 7: Run targeted and full tests, then commit**
   
   ```powershell
   python -m pytest tests/test_analysis_view.py tests/test_virtual_table.py tests/test_gui_lifecycle.py -q
