@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 
+from gui.components.responsive_grid import bind_responsive_wraplength
 from gui.shell.header import AppHeader
 from gui.shell.navigation import Navigation
 from gui.theme.tokens import COLORS, CONTENT_PADDING, RADIUS, SPACE, make_font
@@ -46,11 +47,16 @@ class ApplicationShell(ctk.CTkFrame):
             self.operation_strip,
             text="Операция не выполняется",
             anchor="w",
+            justify="left",
+            wraplength=640,
             text_color=COLORS["text_secondary"],
             font=make_font("caption"),
         )
         self.operation_label.grid(
             row=0, column=0, sticky="ew", padx=(14, 8), pady=(8, 2)
+        )
+        bind_responsive_wraplength(
+            self.operation_label, self.operation_strip, horizontal_padding=132
         )
         self.cancel_button = ctk.CTkButton(
             self.operation_strip,
