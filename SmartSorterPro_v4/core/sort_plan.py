@@ -66,9 +66,6 @@ def _build_sort_plan_unlocked(
     # an import cycle. Both public entry points use the same implementation.
     from . import sorter
     from .path_utils import UnsafePathError, safe_join_under_root, is_reparse_point
-    from .config_loader import get_config
-    from utils.file_utils import get_self_filenames, is_file_locked, get_file_date
-    from ai.classifier import ai_classify
 
     root = os.path.abspath(os.fspath(directory_path)) if directory_path else ""
     rows = []
@@ -104,7 +101,7 @@ def _build_sort_plan_unlocked(
         ))
         return result()
 
-    config = get_config()
+    config = sorter.get_config()
     extensions = config.get("extensions", {})
     folder_aliases = config.get("folder_aliases", {})
     date_sort_categories = set(config.get("date_sort_categories", []))
@@ -160,7 +157,7 @@ def _build_sort_plan_unlocked(
                     outcome="skipped",
                 ))
 
-    self_names = set(get_self_filenames())
+    self_names = set(sorter.get_self_filenames())
     candidates = []
     total = len(items)
 
@@ -181,7 +178,7 @@ def _build_sort_plan_unlocked(
                     outcome="skipped",
                 ))
                 continue
-            if is_file_locked(source):
+            if sorter.is_file_locked(source):
                 rows.append(PreviewItem(
                     source_path=source, source_name=item, category=None,
                     destination_path=None, reason="File is locked or changing",
@@ -198,7 +195,7 @@ def _build_sort_plan_unlocked(
         reason = "Fallback: _Unsorted"
         try:
             if ai_enabled:
-                classified = ai_classify(item, source, name_patterns, ai_settings)
+                classified = sorter.ai_classify(item, source, name_patterns, ai_settings)
                 if classified:
                     category = classified.get("category")
                     subfolder = classified.get("subfolder")
@@ -224,7 +221,7 @@ def _build_sort_plan_unlocked(
                 if subfolder:
                     parts.append(subfolder)
                 elif category in date_sort_categories:
-                    parts.append(get_file_date(source))
+                    parts.append(sorter.get_file_date(source))
             else:
                 folder = "_Unsorted"
                 parts = [folder]
