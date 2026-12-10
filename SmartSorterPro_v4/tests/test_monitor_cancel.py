@@ -614,7 +614,7 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
 
 
 
-def test_watchdog_monitor_wait_false_stops_observer_without_join(monkeypatch, tmp_path):
+def test_watchdog_request_stop_does_not_stop_or_join_observer(monkeypatch, tmp_path):
     import monitoring.watchdog_monitor as watchdog_module
     from monitoring.watchdog_monitor import WatchdogMonitor
 
@@ -622,18 +622,18 @@ def test_watchdog_monitor_wait_false_stops_observer_without_join(monkeypatch, tm
         def __init__(self):
             self.handler = None
             self.started = False
-            self.stopped = False
+            self.stop_calls = 0
             self.join_calls = 0
         def schedule(self, handler, _path, recursive=False):
             self.handler = handler
         def start(self):
             self.started = True
         def stop(self):
-            self.stopped = True
+            self.stop_calls += 1
         def join(self, timeout=None):
             self.join_calls += 1
         def is_alive(self):
-            return self.started and not self.stopped
+            return self.started and self.stop_calls == 0
 
     observer = FakeObserver()
     monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
@@ -641,13 +641,62 @@ def test_watchdog_monitor_wait_false_stops_observer_without_join(monkeypatch, tm
 
     monitor = WatchdogMonitor(lambda _path: None)
     monitor.start(str(tmp_path))
-    assert observer.started
-    monitor.stop(wait=False)
+    handler = monitor._event_handler
 
-    assert observer.stopped
-    assert observer.join_calls == 0
+    monitor.request_stop()
+
     assert not monitor.is_monitoring
-    assert observer.handler._stopped
+    assert handler._stopped
+    assert observer.stop_calls == 0
+    assert observer.join_calls == 0
+    # Keep the observer reachable until its background finalizer has joined it.
+    assert monitor._observer is observer
+    assert monitor._event_handler is handler
+
+
+def test_watchdog_final_stop_runs_on_worker_and_releases_observer(monkeypatch, tmp_path):
+    import monitoring.watchdog_monitor as watchdog_module
+    from monitoring.watchdog_monitor import WatchdogMonitor
+
+    class FakeObserver:
+        def __init__(self):
+            self.handler = None
+            self.started = False
+            self.stop_thread_id = None
+            self.join_thread_id = None
+        def schedule(self, handler, _path, recursive=False):
+            self.handler = handler
+        def start(self):
+            self.started = True
+        def stop(self):
+            self.stop_thread_id = threading.get_ident()
+        def join(self, timeout=None):
+            self.join_thread_id = threading.get_ident()
+        def is_alive(self):
+            return False
+
+    observer = FakeObserver()
+    monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watchdog_module, "Observer", lambda: observer)
+
+    monitor = WatchdogMonitor(lambda _path: None)
+    monitor.start(str(tmp_path))
+    monitor.request_stop()
+
+    worker_id = []
+    worker = threading.Thread(
+        target=lambda: (worker_id.append(threading.get_ident()), monitor.stop()),
+        name="watchdog-finalizer-test",
+    )
+    worker.start()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert observer.stop_thread_id == worker_id[0]
+    assert observer.join_thread_id == worker_id[0]
+    assert monitor._observer is None
+    assert monitor._event_handler is None
+    assert not monitor.is_monitoring
 
 
 def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
