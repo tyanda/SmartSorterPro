@@ -10,18 +10,21 @@ import os
 import threading
 import time
 import tkinter as tk
+import uuid
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from core.path_utils import is_reparse_point
 from core.sorter import sort_directory
+from core.sort_plan import build_sort_plan, PlanSummary, PreviewItem, SortPlan
 from core.undo import undo_sorting
 from core.config_loader import get_config, get_last_directory, save_last_directory
 from gui.shell.application_shell import ApplicationShell
 from gui.services.ui_event_dispatcher import (
-    UIEvent, UIEventDispatcher, UI_EVENT_STATS,
+    UIEvent, UIEventDispatcher, OperationProgress, UI_EVENT_STATS,
     UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE,
+    UI_EVENT_ANALYSIS_DONE, UI_EVENT_OPERATION_PROGRESS,
 )
 from gui.views import VIEW_METADATA
 from gui.views.dashboard import DashboardView
@@ -125,8 +128,6 @@ class SmartSorterApp(ctk.CTk):
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.cancel_event = threading.Event()
-        self._progress_lock = threading.Lock()
-        self._pending_progress = None
         self._ui_pump_after_id = None
         self._ui_event_dispatcher = UIEventDispatcher()
 
@@ -136,7 +137,9 @@ class SmartSorterApp(ctk.CTk):
         self.last_result = None
         self.last_stats = None
         self._last_analysis = None
+        self._last_sort_plan = None
         self._active_operation_path = None
+        self._active_operation_id = None
         self.last_status_text = "Папка не выбрана. Выберите рабочий каталог, чтобы начать."
         self._monitor_path = ""
         self._monitor_mode = ""
@@ -146,8 +149,11 @@ class SmartSorterApp(ctk.CTk):
         self.poll_monitor.set_scheduler(self.after)
         self.watchdog_monitor = WatchdogMonitor(self._auto_sort_callback)
 
-        self.shell = ApplicationShell(self, self.navigate, get_app_version())
+        self.shell = ApplicationShell(
+            self, self.navigate, get_app_version(), on_cancel=self.cancel_sorting
+        )
         self.shell.grid(row=0, column=0, sticky="nsew")
+        self.progress_bar = self.shell.progress_bar
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
@@ -203,6 +209,16 @@ class SmartSorterApp(ctk.CTk):
         selected = os.path.normcase(os.path.abspath(self.selected_path))
         analyzed = os.path.normcase(os.path.abspath(analysis["path"]))
         return analysis["result"] if selected == analyzed else None
+
+    @property
+    def last_sort_plan_for_selected_path(self):
+        """Return the immutable plan only when it belongs to the selected folder."""
+        plan = self._last_sort_plan
+        if plan is None or not self.selected_path:
+            return None
+        selected = os.path.normcase(os.path.abspath(self.selected_path))
+        planned = os.path.normcase(os.path.abspath(plan.root_path))
+        return plan if selected == planned else None
 
     @property
     def is_monitoring(self) -> bool:
@@ -354,11 +370,16 @@ class SmartSorterApp(ctk.CTk):
             logger.exception("Не удалось запустить фоновую операцию")
             self._release_sort_lock()
             self._active_operation_path = None
+            self._active_operation_id = None
             self.operation_state = "Failed"
             self.last_status_text = f"Не удалось запустить операцию: {exc}"
             if not self._closing:
                 self.progress_bar.stop()
                 self.progress_bar.set(0.0)
+                if getattr(self, "shell", None):
+                    self.shell.set_operation_state(
+                        None, "Failed", self.last_status_text, cancellable=False, progress=0.0
+                    )
                 self.set_gui_state("normal")
                 messagebox.showerror("Ошибка запуска", self.last_status_text)
             else:
