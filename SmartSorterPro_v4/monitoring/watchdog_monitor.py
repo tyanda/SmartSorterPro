@@ -112,6 +112,8 @@ class WatchdogMonitor:
         self._observer = None
         self._event_handler = None
         self._is_monitoring = False
+        self._state_lock = threading.RLock()
+        self._finalize_lock = threading.Lock()
 
     @property
     def is_monitoring(self) -> bool:
@@ -143,25 +145,75 @@ class WatchdogMonitor:
         self._is_monitoring = True
         logger.info("Watchdog мониторинг запущен: %s", path)
 
-    def stop(self, *, wait: bool = True):
-        """Request observer shutdown; optionally wait for its thread to exit.
+    def request_stop(self):
+        """Disable new filesystem callbacks without stopping/joining Observer.
 
-        wait=False is reserved for emergency callers (notably the Tk thread
-        when a helper thread cannot be created). It never joins the observer.
+        Safe to call from the Tk thread: this method only closes the handler's
+        callback gate and cancels pending debounce timers. Observer teardown is
+        deliberately deferred to :meth:`stop` on a background worker.
         """
-        self._is_monitoring = False
-        handler, observer = self._event_handler, self._observer
-        self._event_handler = None
-        self._observer = None
-        if handler:
+        with self._state_lock:
+            self._is_monitoring = False
+            handler = self._event_handler
+        if handler is not None:
             handler.stop()
-        if observer:
+
+    def stop(self, *, wait: bool = True):
+        """Finalize Observer shutdown.
+
+        Call this method from a background thread. With wait=False it only
+        requests shutdown and returns; it never calls Observer.stop(), whose
+        Watchdog implementation may join emitter threads without a timeout.
+        With wait=True it stops and joins the observer (up to five seconds).
+        References are retained if the observer is still alive so shutdown can
+        be retried and diagnostics are not lost.
+        """
+        self.request_stop()
+        if not wait:
+            logger.info("Watchdog остановлен: запрос принят, финализация отложена.")
+            return
+
+        if not self._finalize_lock.acquire(blocking=False):
+            logger.debug("Финализация Watchdog уже выполняется.")
+            return
+
+        try:
+            with self._state_lock:
+                observer = self._observer
+                handler = self._event_handler
+
+            if observer is None:
+                logger.info("Watchdog мониторинг остановлен.")
+                return
+
             try:
+                # BaseObserver.stop() may synchronously join emitter threads.
+                # This method must therefore run only on a background worker.
                 observer.stop()
-                if wait:
-                    observer.join(timeout=5)
-                    if observer.is_alive():
-                        logger.warning("Поток watchdog не завершился за 5 секунд")
             except Exception:
-                logger.exception("Ошибка при остановке watchdog")
-        logger.info("Watchdog мониторинг остановлен.")
+                logger.exception("Ошибка при отправке команды остановки Watchdog")
+
+            try:
+                observer.join(timeout=5)
+            except Exception:
+                logger.exception("Ошибка ожидания завершения Watchdog")
+
+            try:
+                alive = observer.is_alive()
+            except Exception:
+                logger.exception("Не удалось проверить состояние потока Watchdog")
+                alive = True
+
+            if alive:
+                logger.warning("Поток watchdog не завершился за 5 секунд; ссылки сохранены.")
+                return
+
+            with self._state_lock:
+                if self._observer is observer:
+                    self._observer = None
+                if self._event_handler is handler:
+                    self._event_handler = None
+
+            logger.info("Watchdog мониторинг остановлен.")
+        finally:
+            self._finalize_lock.release()
