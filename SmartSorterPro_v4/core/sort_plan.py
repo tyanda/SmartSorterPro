@@ -231,7 +231,7 @@ def _build_sort_plan_unlocked(
                 "parts": tuple(parts), "destination": destination,
                 "reason": reason, "identity": identity,
             })
-        except (UnsafePathError, OSError, ValueError) as exc:
+        except Exception as exc:
             add_error(source, item, exc)
 
         if progress_callback and total:
