@@ -241,6 +241,7 @@ def _sort_directory_unlocked(
         cancel_flag=cancel_flag,
         progress_callback=planning_progress,
         log_prefix="[АНАЛИЗ] " if dry_run else "",
+        silent=silent,
     )
     if plan.status == "cancelled":
         logger.info("Планирование отменено; неполный план не будет исполнен.")
