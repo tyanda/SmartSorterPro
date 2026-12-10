@@ -951,7 +951,10 @@ class SmartSorterApp(ctk.CTk):
                     self.update_stats(*event.args)
                 elif event.name == UI_EVENT_OPERATION_PROGRESS:
                     progress = event.args[0]
-                    if progress.operation_id == self._active_operation_id:
+                    if (
+                        progress.operation_id == self._active_operation_id
+                        and not (self.cancel_event.is_set() and progress.cancellable)
+                    ):
                         self.shell.set_operation_progress(progress)
                 elif event.name == UI_EVENT_ANALYSIS_DONE:
                     self._analysis_done(*event.args)
