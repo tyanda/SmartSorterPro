@@ -183,3 +183,31 @@ def test_archive_does_not_apply_implicit_retention(tmp_path):
 
     assert len(read_operation_history(path)) == 5
     assert len(path.read_text(encoding="utf-8").splitlines()) == 5
+
+
+
+def test_append_does_not_follow_archive_symlink(tmp_path):
+    target = tmp_path / "outside.jsonl"
+    target.write_text("untouched", encoding="utf-8")
+    archive = tmp_path / "operation_history.jsonl"
+    try:
+        archive.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+
+    append_operation_record(record(), archive)
+
+    assert target.read_text(encoding="utf-8") == "untouched"
+
+
+def test_reader_rejects_archive_symlink(tmp_path):
+    target = tmp_path / "outside.jsonl"
+    target.write_text(json.dumps(record().to_dict()) + "\n", encoding="utf-8")
+    archive = tmp_path / "operation_history.jsonl"
+    try:
+        archive.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+
+    with pytest.raises(HistoryArchiveReadError):
+        read_operation_history(archive)
