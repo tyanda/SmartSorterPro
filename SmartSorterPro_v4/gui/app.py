@@ -524,29 +524,52 @@ class SmartSorterApp(ctk.CTk):
             ]
 
     def _launch_watchdog_finalizer(self, monitor, stop_lock) -> bool:
-        """Start one worker for an already registered Watchdog stop lock."""
-        def finalize_watchdog():
-            try:
-                completed = monitor.stop(wait=True)
-            except Exception:
-                logger.exception("Ошибка финализации Watchdog")
-                completed = False
+        """Start at most one finalizer worker for a Watchdog generation."""
+        inflight = getattr(self, "_watchdog_finalizers_inflight", None)
+        if inflight is None:
+            inflight = set()
+            self._watchdog_finalizers_inflight = inflight
+        if stop_lock in inflight:
+            return True
+        inflight.add(stop_lock)
 
-            # A false result means Observer is still alive or its state could
-            # not be verified. Keep the lock and monitor reachable for retry.
-            if completed is False:
+        def finalize_watchdog():
+            completed = False
+            try:
+                completed = monitor.stop(wait=True) is not False
+            except Exception:
+                try:
+                    logger.exception("Ошибка финализации Watchdog")
+                except Exception:
+                    pass
+            finally:
+                inflight.discard(stop_lock)
+
+            if not completed:
+                state = getattr(self, "_watchdog_retry_state", {})
+                attempts, _retry_at = state.get(stop_lock, (0, 0.0))
+                attempts += 1
+                delay = min(self.WATCHDOG_RETRY_MAX_SECONDS, 2 ** min(attempts, 5))
+                state[stop_lock] = (attempts, time.monotonic() + delay)
+                self._watchdog_retry_state = state
                 with self._monitor_locks_guard:
                     pending = getattr(self, "_pending_watchdog_stops", [])
                     if not any(item[1] is stop_lock for item in pending):
                         pending.append((monitor, stop_lock))
                     self._pending_watchdog_stops = pending
-                logger.warning(
-                    "Watchdog ещё работает; финализация будет повторена при закрытии."
-                )
+                try:
+                    logger.warning(
+                        "Watchdog не подтвердил остановку; следующая попытка через %s с.",
+                        delay,
+                    )
+                except Exception:
+                    pass
                 return
 
+            getattr(self, "_watchdog_retry_state", {}).pop(stop_lock, None)
             self._prune_retired_monitor_locks()
-            stop_lock.release()
+            if stop_lock.locked():
+                stop_lock.release()
 
         worker = threading.Thread(
             target=finalize_watchdog,
@@ -556,7 +579,11 @@ class SmartSorterApp(ctk.CTk):
         try:
             worker.start()
         except Exception:
-            logger.exception("Не удалось запустить фоновую финализацию Watchdog")
+            inflight.discard(stop_lock)
+            try:
+                logger.exception("Не удалось запустить фоновую финализацию Watchdog")
+            except Exception:
+                pass
             return False
         return True
 
@@ -566,6 +593,9 @@ class SmartSorterApp(ctk.CTk):
         stop_lock.acquire()
         with self._monitor_locks_guard:
             self._retired_monitor_locks.append(stop_lock)
+            stop_locks = getattr(self, "_watchdog_stop_locks", [])
+            stop_locks.append(stop_lock)
+            self._watchdog_stop_locks = stop_locks
 
         if self._launch_watchdog_finalizer(monitor, stop_lock):
             return True
@@ -579,24 +609,34 @@ class SmartSorterApp(ctk.CTk):
         return False
 
     def _retry_pending_watchdog_stops(self) -> None:
-        """Retry workers that could not start or whose Observer stayed alive."""
+        """Retry only due finalizers, with one in-flight worker and capped backoff."""
+        now = time.monotonic()
+        inflight = getattr(self, "_watchdog_finalizers_inflight", set())
+        retry_state = getattr(self, "_watchdog_retry_state", {})
         with self._monitor_locks_guard:
             pending = list(getattr(self, "_pending_watchdog_stops", []))
 
         for monitor, stop_lock in pending:
+            if not stop_lock.locked() or stop_lock in inflight:
+                continue
+            attempts, retry_at = retry_state.get(stop_lock, (0, 0.0))
+            if now < retry_at:
+                continue
             with self._monitor_locks_guard:
                 self._pending_watchdog_stops = [
                     item for item in self._pending_watchdog_stops
                     if item[1] is not stop_lock
                 ]
-            if not stop_lock.locked():
-                continue
             if not self._launch_watchdog_finalizer(monitor, stop_lock):
+                attempts += 1
+                delay = min(self.WATCHDOG_RETRY_MAX_SECONDS, 2 ** min(attempts, 5))
+                retry_state[stop_lock] = (attempts, now + delay)
                 with self._monitor_locks_guard:
                     current = getattr(self, "_pending_watchdog_stops", [])
                     if not any(item[1] is stop_lock for item in current):
                         current.append((monitor, stop_lock))
                     self._pending_watchdog_stops = current
+        self._watchdog_retry_state = retry_state
 
     def _stop_monitoring(self) -> None:
         """Cancel the active generation and stop it without blocking the Tk thread."""
@@ -896,7 +936,7 @@ class SmartSorterApp(ctk.CTk):
             retired = list(getattr(self, "_retired_monitor_locks", ()))
             pending = list(getattr(self, "_pending_watchdog_stops", ()))
 
-        finalizer_locks = [item[1] for item in pending]
+        finalizer_locks = list(getattr(self, "_watchdog_stop_locks", ()))
         callback_locks = [
             lock for lock in retired
             if all(lock is not finalizer for finalizer in finalizer_locks)
