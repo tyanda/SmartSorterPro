@@ -136,6 +136,15 @@ class MonitorHarness:
         return SmartSorterApp._finalize_shutdown(self)
 
     def _show_shutdown_timeout(self, *, force_allowed):
+        # Mirror the real dialog's idempotence: repeated polls keep one prompt,
+        # while a changed safety state replaces it with updated choices.
+        if (
+            getattr(self, "_shutdown_prompt", None) is not None
+            and getattr(self, "_shutdown_force_allowed", None) == force_allowed
+        ):
+            return
+        self._shutdown_force_allowed = force_allowed
+        self._shutdown_prompt = object()
         self.shutdown_timeout_calls.append(force_allowed)
 
     def _finish_close_when_idle(self):
