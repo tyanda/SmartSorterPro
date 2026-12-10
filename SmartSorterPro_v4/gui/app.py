@@ -940,6 +940,8 @@ class SmartSorterApp(ctk.CTk):
         completion_events = (
             UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE, UI_EVENT_ANALYSIS_DONE,
         )
+        cancel_event = getattr(self, "cancel_event", None)
+        cancel_requested = cancel_event is not None and cancel_event.is_set()
         for event in dispatcher.drain():
             if closing or self._closing:
                 if event.name in completion_events:
@@ -953,7 +955,7 @@ class SmartSorterApp(ctk.CTk):
                     progress = event.args[0]
                     if (
                         progress.operation_id == self._active_operation_id
-                        and not (self.cancel_event.is_set() and progress.cancellable)
+                        and not (cancel_requested and progress.cancellable)
                     ):
                         self.shell.set_operation_progress(progress)
                 elif event.name == UI_EVENT_ANALYSIS_DONE:
