@@ -5,6 +5,7 @@ file-operation orchestration and the existing core-service contracts.
 """
 
 import logging
+from logging.handlers import RotatingFileHandler
 from collections import deque
 import os
 import threading
@@ -553,7 +554,11 @@ class SmartSorterApp(ctk.CTk):
                         self._prune_retired_monitor_locks()
                         stop_lock.release()
 
-                worker = threading.Thread(target=stop_watchdog, daemon=True)
+                worker = threading.Thread(
+                    target=stop_watchdog,
+                    daemon=True,
+                    name="watchdog-stop-worker",
+                )
                 try:
                     worker.start()
                     defer_lock_pruning = True
@@ -637,7 +642,12 @@ class SmartSorterApp(ctk.CTk):
             event.set()
             if monitor is not None:
                 try:
-                    monitor.stop()
+                    if self._use_watchdog:
+                        # Startup cleanup runs on the Tk thread too. A failed
+                        # Observer.start() must never make that path join().
+                        monitor.stop(wait=False)
+                    else:
+                        monitor.stop()
                 except Exception:
                     logger.exception("Ошибка очистки неудачного запуска мониторинга")
             self.current_monitor_event = None
@@ -695,12 +705,38 @@ class SmartSorterApp(ctk.CTk):
 
     def _setup_logging(self):
         logger.setLevel(logging.INFO)
+        formatter = logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
         self.log_handler = TextHandler(max_records=1000)
         self.log_handler.setLevel(logging.INFO)
-        self.log_handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
-        )
+        self.log_handler.setFormatter(formatter)
         logger.addHandler(self.log_handler)
+
+        # Keep a durable diagnostic sink independent of the GUI's in-memory
+        # buffer. This preserves final monitor/shutdown warnings after the
+        # window and its widgets have been destroyed.
+        self.file_log_handler = None
+        app_data = os.environ.get("APPDATA") or os.path.expanduser("~")
+        log_dir = os.path.join(app_data, "SmartSorterPro", "logs")
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            file_handler = RotatingFileHandler(
+                os.path.join(log_dir, "app.log"),
+                maxBytes=1_000_000,
+                backupCount=3,
+                encoding="utf-8",
+            )
+            file_handler.setLevel(logging.INFO)
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+            self.file_log_handler = file_handler
+        except OSError:
+            # Logging must not prevent the application from starting if the
+            # user's profile directory is unavailable or read-only.
+            logger.exception("Не удалось включить файловый журнал приложения")
 
     def _append_log_batch(self, messages: list[str]):
         if messages:
@@ -809,14 +845,24 @@ class SmartSorterApp(ctk.CTk):
         # their final records before detaching/closing the in-memory handler.
         handler = getattr(self, "log_handler", None)
         if handler is not None:
-            try:
-                for message in handler.drain():
-                    self._append_log_batch([message])
-            except (tk.TclError, AttributeError):
-                pass
+            messages = handler.drain()
+            if messages:
+                try:
+                    self._append_log_batch(messages)
+                except tk.TclError:
+                    # The durable file handler below remains the source of
+                    # truth if Tk has already begun tearing down its widgets.
+                    pass
             logger.removeHandler(handler)
             handler.close()
             self.log_handler = None
+
+        file_handler = getattr(self, "file_log_handler", None)
+        if file_handler is not None:
+            file_handler.flush()
+            logger.removeHandler(file_handler)
+            file_handler.close()
+            self.file_log_handler = None
 
         if dispatcher is not None:
             dispatcher.close()
