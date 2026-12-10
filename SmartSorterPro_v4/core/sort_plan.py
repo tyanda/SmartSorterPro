@@ -60,7 +60,7 @@ class SortPlan:
 
 
 def _build_sort_plan_unlocked(
-    directory_path: str, *, cancel_flag=None, progress_callback=None, log_prefix="[АНАЛИЗ] "
+    directory_path: str, *, cancel_flag=None, progress_callback=None, log_prefix="[АНАЛИЗ] ", silent=False
 ) -> SortPlan:
     # Import lazily to keep sorter.move_file and this planning service free of
     # an import cycle. Both public entry points use the same implementation.
@@ -209,6 +209,13 @@ def _build_sort_plan_unlocked(
                     category = classified.get("category")
                     subfolder = classified.get("subfolder")
                     reason = "AI classifier"
+                    if not silent:
+                        sorter.logger.info(
+                            "ИИ-классификация: '%s' → %s%s",
+                            item,
+                            category or "?",
+                            f"/{subfolder}" if subfolder else "",
+                        )
             if not category:
                 lower_name = item.lower()
                 for candidate_category, patterns in name_patterns.items():
