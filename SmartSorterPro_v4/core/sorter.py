@@ -248,7 +248,7 @@ def _sort_directory_unlocked(
     prefix = "[АНАЛИЗ] " if dry_run else ""
 
     if plan.status == "failed":
-        return moved_count, error_count, skipped_count, duplicate_count
+        return preview_moved_count, error_count, skipped_count, preview_duplicate_count
 
     if dry_run:
         if not silent:
@@ -341,7 +341,7 @@ def _sort_directory_unlocked(
                 "Найден существующий журнал или не удалось его создать. "
                 "Сначала выполните Undo; перемещения отменены: %s", exc,
             )
-            return moved_count, error_count + len(planned), skipped_count, duplicate_count
+            return 0, error_count + len(planned), skipped_count, 0
 
     moved_count = 0
     duplicate_count = 0
