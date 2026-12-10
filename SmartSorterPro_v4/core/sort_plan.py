@@ -60,7 +60,7 @@ class SortPlan:
 
 
 def _build_sort_plan_unlocked(
-    directory_path: str, *, cancel_flag=None, progress_callback=None
+    directory_path: str, *, cancel_flag=None, progress_callback=None, log_prefix="[АНАЛИЗ] "
 ) -> SortPlan:
     # Import lazily to keep sorter.move_file and this planning service free of
     # an import cycle. Both public entry points use the same implementation.
@@ -132,6 +132,10 @@ def _build_sort_plan_unlocked(
                 except OSError:
                     marker = None
             if marker:
+                sorter.logger.info(
+                    "%sПроект пропущен целиком: %s (признак: %s)",
+                    log_prefix, candidate, marker,
+                )
                 rows.append(PreviewItem(
                     source_path=candidate,
                     source_name=os.path.basename(candidate) or candidate,
@@ -151,6 +155,10 @@ def _build_sort_plan_unlocked(
             except OSError:
                 continue
             if child_marker:
+                sorter.logger.info(
+                    "%sПроектная папка пропущена: %s (признак: %s)",
+                    log_prefix, child_path, child_marker,
+                )
                 rows.append(PreviewItem(
                     source_path=child_path,
                     source_name=os.path.basename(child_path),
