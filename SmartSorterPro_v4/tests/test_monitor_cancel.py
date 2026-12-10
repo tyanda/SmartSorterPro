@@ -5,10 +5,12 @@ from contextlib import contextmanager
 from gui.app import SmartSorterApp
 from gui.services.ui_event_dispatcher import UIEventDispatcher
 from monitoring.poll_monitor import PollMonitor
+from monitoring.watchdog_monitor import WATCHDOG_AVAILABLE
 
 
 class MonitorHarness:
     """Headless harness that exercises the application's real lifecycle methods."""
+    SHUTDOWN_DEADLINE_SECONDS = SmartSorterApp.SHUTDOWN_DEADLINE_SECONDS
 
     def __init__(self, path):
         self.path = str(path)
@@ -16,6 +18,7 @@ class MonitorHarness:
         self.current_monitor_event = None
         self._retired_monitor_locks = []
         self._pending_watchdog_stops = []
+        self._watchdog_stop_locks = []
         self._monitor_locks_guard = threading.Lock()
         self._closing = False
         self._close_poll_after_id = None
@@ -121,6 +124,12 @@ class MonitorHarness:
 
     def _dispatch_ui_events(self, *, closing=False):
         return SmartSorterApp._dispatch_ui_events(self, closing=closing)
+
+    def _shutdown_locks(self):
+        return SmartSorterApp._shutdown_locks(self)
+
+    def _log_shutdown_error(self, message):
+        return SmartSorterApp._log_shutdown_error(self, message)
 
     def _finish_close_when_idle(self):
         return SmartSorterApp._finish_close_when_idle(self)
