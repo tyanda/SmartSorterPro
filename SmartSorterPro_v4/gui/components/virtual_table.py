@@ -35,8 +35,13 @@ def compute_visible_range(
     """Return the visible row interval plus a bounded buffer."""
     if isinstance(total_rows, bool) or not isinstance(total_rows, int) or total_rows < 0:
         raise ValueError("total_rows must be a non-negative integer")
-    if isinstance(scroll_offset, bool) or not isinstance(scroll_offset, (int, float)) or scroll_offset < 0:
-        raise ValueError("scroll_offset must be a non-negative number")
+    if (
+        isinstance(scroll_offset, bool)
+        or not isinstance(scroll_offset, (int, float))
+        or not math.isfinite(float(scroll_offset))
+        or scroll_offset < 0
+    ):
+        raise ValueError("scroll_offset must be a finite non-negative number")
     if isinstance(viewport_height, bool) or not isinstance(viewport_height, int) or viewport_height < 1:
         raise ValueError("viewport_height must be a positive integer")
     if isinstance(row_height, bool) or not isinstance(row_height, int) or row_height < 1:
@@ -169,7 +174,7 @@ class VirtualTable(ctk.CTkFrame):
         self.header = ctk.CTkFrame(
             self, fg_color=COLORS["surface_alt"], corner_radius=RADIUS["control"]
         )
-        self.header.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2))
+        self.header.grid(row=0, column=0, sticky="ew", pady=(0, 2))
         self._header_buttons = {}
         for index, (key, label, weight) in enumerate(TABLE_COLUMNS):
             self.header.grid_columnconfigure(index, weight=max(1, int(weight * 10)), uniform="preview-columns")
