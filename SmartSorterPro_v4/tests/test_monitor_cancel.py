@@ -652,6 +652,7 @@ def test_shutdown_uses_one_poll_chain_and_warns_after_deadline(tmp_path, monkeyp
     app._close_started_at = 100.0
     app.sorting_lock.acquire()
     monkeypatch.setattr(app_module.time, "monotonic", lambda: 111.0)
+    monkeypatch.setattr(app_module.messagebox, "showwarning", lambda *_args: None)
 
     SmartSorterApp._finish_close_when_idle(app)
     SmartSorterApp._finish_close_when_idle(app)
