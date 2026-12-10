@@ -31,7 +31,7 @@ The owner explicitly designated `main` as the working branch for SmartSorterPro.
 The supported application entry point is `SmartSorterPro_v4/main.py`.
 - `core/`: sorting, path safety, configuration, hashing, Undo.
 - `ai/`: deterministic heuristic classifier (not trained ML/LLM).
-- `gui/`: CustomTkinter NEXUS interface. `gui/shell/` owns persistent navigation/header/layout; `gui/views/` contains seven screens; `gui/theme/` owns visual tokens; `gui/components/` contains reusable surfaces; `gui/services/ui_event_dispatcher.py` queues worker results for main-thread dispatch.
+- `gui/`: CustomTkinter NEXUS interface. `gui/shell/` owns persistent navigation/header/layout; `gui/views/` contains eight screens; `gui/theme/` owns visual tokens; `gui/components/` contains reusable surfaces; `gui/services/ui_event_dispatcher.py` queues worker results for main-thread dispatch.
 - `monitoring/`: polling and watchdog monitors.
 - `utils/`: file/dependency utilities.
 - `tests/`: v4 regression and safety tests.
@@ -40,9 +40,9 @@ Root legacy monolith and v3 are retained historical code, not the active impleme
 
 ## UI architecture
 
-The active v4 GUI uses the NEXUS / Dark Graphite design system and a persistent Application Shell with seven views: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring and Settings. Views render state and forward user actions to `gui/app.py`; core modules remain responsible for file operations.
+The active v4 GUI uses the NEXUS / Dark Graphite design system and a persistent Application Shell with eight views: Dashboard, Analysis, Sorting, Protection, History, Recovery Journal, Monitoring and Settings. Views render state and forward user actions to `gui/app.py`; core modules remain responsible for file operations.
 
-The core Analysis planner now returns an immutable per-file `SortPlan`; the Analysis view displays its rows in a viewport-rendered table with in-memory search and sorting. The legacy `sort_directory()` tuple API remains backward-compatible. Operation progress and cancellation are exposed in a persistent Application Shell strip, including while another view is active. The History screen still represents the selected folder's current `sort_log.json`, not a multi-run archive. Settings retains the existing System/Dark/Light appearance selector and reports configuration fields read-only.
+The core Analysis planner now returns an immutable per-file `SortPlan`; the Analysis view displays its rows in a viewport-rendered table with in-memory search and sorting. The legacy `sort_directory()` tuple API remains backward-compatible. Operation progress and cancellation are exposed in a persistent Application Shell strip, including while another view is active. The History screen is a read-only global append-only archive of operation metadata; the separate Recovery Journal screen shows the selected folder's current `sort_log.json` and remains the only source for Undo. Settings retains the existing System/Dark/Light appearance selector and reports configuration fields read-only.
 
 ## Critical invariants
 1. Sorting processes files at the selected folder's top level only; no recursive sorting.
