@@ -522,6 +522,10 @@ class SmartSorterApp(ctk.CTk):
             self._retired_monitor_locks[:] = [
                 lock for lock in self._retired_monitor_locks if lock.locked()
             ]
+            if hasattr(self, "_watchdog_stop_locks"):
+                self._watchdog_stop_locks[:] = [
+                    lock for lock in self._watchdog_stop_locks if lock.locked()
+                ]
 
     def _launch_watchdog_finalizer(self, monitor, stop_lock) -> bool:
         """Start at most one finalizer worker for a Watchdog generation."""
