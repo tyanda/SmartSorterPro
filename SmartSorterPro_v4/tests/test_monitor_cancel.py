@@ -713,6 +713,56 @@ def test_watchdog_final_stop_runs_on_worker_and_releases_observer(monkeypatch, t
     assert not monitor.is_monitoring
 
 
+def test_watchdog_partial_start_failure_retains_observer_for_finalizer(
+    monkeypatch, tmp_path
+):
+    import monitoring.watchdog_monitor as watchdog_module
+    from monitoring.watchdog_monitor import WatchdogMonitor
+
+    class PartiallyStartedObserver:
+        def __init__(self):
+            self.stop_calls = 0
+            self.join_calls = 0
+        def schedule(self, _handler, _path, recursive=False):
+            pass
+        def start(self):
+            raise RuntimeError("simulated partial observer startup")
+        def stop(self):
+            self.stop_calls += 1
+        def join(self, timeout=None):
+            self.join_calls += 1
+        def is_alive(self):
+            return False
+
+    observer = PartiallyStartedObserver()
+    monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watchdog_module, "Observer", lambda: observer)
+
+    monitor = WatchdogMonitor(lambda _path: None)
+    try:
+        monitor.start(str(tmp_path))
+    except RuntimeError as exc:
+        assert "partial observer startup" in str(exc)
+    else:
+        raise AssertionError("Observer.start() failure was not propagated")
+
+    assert monitor._observer is observer
+    handler = monitor._event_handler
+    assert handler is not None
+    monitor.request_stop()
+
+    worker = threading.Thread(target=monitor.stop, name="watchdog-partial-start-finalizer")
+    worker.start()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert observer.stop_calls == 1
+    assert observer.join_calls == 1
+    assert monitor._observer is None
+    assert monitor._event_handler is None
+    assert handler._stopped
+
+
 def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
     import gui.app as app_module
 
