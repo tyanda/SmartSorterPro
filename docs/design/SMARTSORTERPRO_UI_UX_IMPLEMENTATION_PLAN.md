@@ -15,6 +15,17 @@
 - PR #7 and PR #8 remain unreconciled; do not blindly merge or close either.
 
 
+## Follow-up UI/UX expansion status — 2026-12-10
+
+This dated implementation plan records the initial shell/view baseline. Its earlier note that structured preview rows were unavailable is superseded by the approved expansion plan at `docs/superpowers/plans/2026-12-10-smart-sorter-pro-ui-ux-expansion.md`.
+
+Completed follow-up work:
+- Core immutable `SortPlan` and shared planning/execution path.
+- AnalysisView with a bounded viewport row pool, in-memory search/sorting and row details.
+- Persistent shell-level operation progress and cancellation with coalesced operation-ID events.
+- Windows CI: 211 tests passed; EXE/installer, packaged smoke test and install/uninstall checks passed.
+- Model benchmark covers 1K/5K/20K rows. Interactive Tk render/scroll and DPI acceptance remain manual Windows checks.
+
 ## Unified UI implementation — 2026-12-09
 
 The owner approved Dark Graphite and requested Design Tokens, Application Shell, Dashboard and all seven views as one cohesive implementation.
