@@ -103,3 +103,27 @@ def test_filter_and_sort_do_not_change_source_rows_or_filesystem(tmp_path):
     assert sorted_rows == rows
     assert source.read_bytes() == before
     assert not (tmp_path / "Images_Web").exists()
+
+
+
+def test_twenty_thousand_preview_rows_filter_sort_and_keep_widget_pool_bounded():
+    rows = tuple(
+        _row(
+            f"file-{index:05}.jpg",
+            "Images_Web",
+            f"C:/workspace/Images_Web/file-{index:05}.jpg",
+            "planned",
+        )
+        for index in range(20_000)
+    )
+
+    filtered = filter_preview_rows(rows, "file-19999")
+    ordered = sort_preview_rows(rows, "name")
+
+    assert len(rows) == 20_000
+    assert [row.source_name for row in filtered] == ["file-19999.jpg"]
+    assert ordered[0].source_name == "file-00000.jpg"
+    assert ordered[-1].source_name == "file-19999.jpg"
+    assert pool_size_for_viewport(
+        360, row_height=36, buffer=2, total_rows=len(rows)
+    ) == 14
