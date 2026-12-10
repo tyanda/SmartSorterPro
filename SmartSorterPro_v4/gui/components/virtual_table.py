@@ -330,6 +330,7 @@ class VirtualTable(ctk.CTkFrame):
             height=self.row_height,
         )
         frame.grid_propagate(False)
+        frame.grid_rowconfigure(0, weight=1)
         labels = []
         for index, (key, _title, weight) in enumerate(TABLE_COLUMNS):
             frame.grid_columnconfigure(index, weight=max(1, int(weight * 10)), uniform="preview-row-columns")
@@ -341,7 +342,7 @@ class VirtualTable(ctk.CTkFrame):
                 text_color=COLORS["text"],
                 font=make_font("caption"),
             )
-            label.grid(row=0, column=index, sticky="ew", padx=(10, 5), pady=0)
+            label.grid(row=0, column=index, sticky="nsew", padx=(10, 5), pady=0)
             label.bind("<Button-1>", lambda _event, slot=frame: self._on_row_click(slot))
             labels.append(label)
         frame.bind("<Button-1>", lambda _event, slot=frame: self._on_row_click(slot))
