@@ -15,6 +15,7 @@ class MonitorHarness:
         self.cancel_event = threading.Event()
         self.current_monitor_event = None
         self._retired_monitor_locks = []
+        self._pending_watchdog_stops = []
         self._monitor_locks_guard = threading.Lock()
         self._closing = False
         self.sorting_in_progress = False
@@ -70,6 +71,9 @@ class MonitorHarness:
 
     def _prune_retired_monitor_locks(self):
         return SmartSorterApp._prune_retired_monitor_locks(self)
+
+    def _start_watchdog_finalizer(self, monitor):
+        return SmartSorterApp._start_watchdog_finalizer(self, monitor)
 
     def _stop_monitoring(self):
         return SmartSorterApp._stop_monitoring(self)
