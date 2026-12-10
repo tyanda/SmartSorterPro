@@ -232,10 +232,14 @@ def _sort_directory_unlocked(
     """Build the shared immutable plan, then optionally execute it safely."""
     from .sort_plan import _build_sort_plan_unlocked
 
+    planning_progress = (
+        (lambda value: progress_callback(value * 0.7))
+        if progress_callback else None
+    )
     plan = _build_sort_plan_unlocked(
         directory_path,
         cancel_flag=cancel_flag,
-        progress_callback=progress_callback,
+        progress_callback=planning_progress,
     )
     if plan.status == "cancelled":
         logger.info("Планирование отменено; неполный план не будет исполнен.")
@@ -256,6 +260,8 @@ def _sort_directory_unlocked(
                 "Анализ завершен: %d обработано, %d дубликатов, %d ошибок, %d пропущено",
                 preview_moved_count, preview_duplicate_count, error_count, skipped_count,
             )
+        if progress_callback:
+            progress_callback(1.0)
         return preview_moved_count, error_count, skipped_count, preview_duplicate_count
 
     if cancel_flag is not None and cancel_flag.is_set():
