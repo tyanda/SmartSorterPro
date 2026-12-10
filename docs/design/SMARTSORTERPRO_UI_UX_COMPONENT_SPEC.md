@@ -69,7 +69,7 @@ Rules:
 
 ## 6. File table / preview list
 
-**Columns (subject to actual data model):** name, proposed category/destination, size, type/status. Do not add columns whose data is not available.
+**Implemented columns:** file name, category, destination, decision and reason. Full source and destination paths remain available in the selected-row detail panel; do not infer file size or type from presentation text.
 
 **Behavior:**
 - Sticky header, sortable columns where deterministic.
@@ -88,13 +88,15 @@ Rules:
 - Test synthetic fixtures up to 20,000 rows.
 
 
-## 6.1 Preview-model prerequisite
+## 6.1 Preview-model implementation
 
-The current core dry-run returns summary counters and writes per-file details to logs; it does not return structured rows. The file table described here is a target component, not an existing model. Its implementation depends on a read-only preview service/model with parity tests against the dry-run path. Do not make filtering/search trigger a filesystem mutation or silently change the public sorter return contract.
+Implemented in `SmartSorterPro_v4/core/sort_plan.py`. The public `build_sort_plan()` service returns immutable `SortPlan`, `PreviewItem` and `PlanSummary` values. Planning does not create destination folders, quarantine or `sort_log.json`. Real sorting consumes the same plan and revalidates source identity and destination safety before mutation. The legacy `sort_directory()` tuple contract remains unchanged.
+
+`AnalysisView` consumes the plan directly. `VirtualTable` keeps a reusable row-widget pool sized from the viewport plus a small buffer; filtering and sorting operate only on the loaded in-memory snapshot. Synthetic tests cover 20,000 rows and verify the row pool remains viewport-bounded.
 
 ## 7. Operation progress panel
 
-**Content:** operation name/state, authoritative progress, completed/total where available, concise current status and allowed action.
+**Content:** persistent Application Shell operation name/state, authoritative progress, completed/total where available, concise current status and allowed action. The strip remains visible while navigating between views.
 
 **States:** scanning, sorting, cancelling, completed, partially completed, failed.
 
