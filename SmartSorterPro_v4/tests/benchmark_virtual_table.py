@@ -78,6 +78,7 @@ def measure_tk_table(counts: tuple[int, ...]) -> None:
         table.pack(fill="both", expand=True)
         root.update()
 
+        previous_widget_count = None
         for count in counts:
             rows = make_rows(count)
             started = time.perf_counter()
@@ -90,6 +91,18 @@ def measure_tk_table(counts: tuple[int, ...]) -> None:
                 1 + len(slot["labels"]) for slot in table._row_pool
             )
             total_widget_count = count_widgets(table)
+            expected_pool = pool_size_for_viewport(
+                max(1, table.canvas.winfo_height()),
+                table._row_height_px,
+                table.buffer,
+                total_rows=count,
+            )
+            assert pool_size == expected_pool
+            assert table.rendered_row_count <= pool_size
+            assert row_widget_count == pool_size * 6
+            if previous_widget_count is not None:
+                assert total_widget_count == previous_widget_count
+            previous_widget_count = total_widget_count
 
             started = time.perf_counter()
             for step in range(100):
