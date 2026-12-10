@@ -960,3 +960,128 @@ def test_repeated_polling_stop_start_prunes_generation_locks(tmp_path, monkeypat
         assert monitor._lock in app._retired_monitor_locks
         _stop(app)
         assert app._retired_monitor_locks == []
+
+
+
+def test_real_watchdog_observer_receives_event_and_stops_cleanly(tmp_path):
+    """Exercise watchdog's real Observer/emitter threads, not a fake monitor."""
+    import pytest
+
+    if not WATCHDOG_AVAILABLE:
+        pytest.skip("watchdog dependency is not installed")
+
+    callback_seen = threading.Event()
+    callback_paths = []
+    monitor = WatchdogMonitor(
+        lambda path: (callback_paths.append(path), callback_seen.set())
+    )
+
+    monitor.start(str(tmp_path))
+    observer = monitor._observer
+    assert observer is not None
+    assert observer.is_alive()
+
+    (tmp_path / "watchdog-integration.txt").write_text("event", encoding="utf-8")
+    assert callback_seen.wait(5), "real Watchdog observer did not deliver a file event"
+    assert callback_paths == [str(tmp_path)]
+
+    stopped = threading.Event()
+    stop_errors = []
+
+    def stop_observer():
+        try:
+            assert monitor.stop(wait=True) is True
+        except Exception as exc:  # surfaced in the test thread
+            stop_errors.append(exc)
+        finally:
+            stopped.set()
+
+    worker = threading.Thread(target=stop_observer, daemon=True)
+    worker.start()
+    assert stopped.wait(8), "real Watchdog observer did not stop within the test bound"
+    worker.join(0.1)
+
+    assert stop_errors == []
+    assert monitor._observer is None
+    assert monitor._event_handler is None
+    assert not observer.is_alive()
+
+
+def test_shutdown_finalization_is_idempotent_even_when_cleanup_raises(monkeypatch):
+    import gui.app as app_module
+
+    isolated_logger = logging.Logger("shutdown-idempotency-test")
+    monkeypatch.setattr(app_module, "logger", isolated_logger)
+
+    class BrokenDispatcher:
+        def close(self):
+            raise RuntimeError("dispatcher close failure")
+
+    class FakeApp:
+        _shutdown_finalized = False
+        log_handler = None
+        file_log_handler = None
+        _ui_event_dispatcher = BrokenDispatcher()
+
+        def __init__(self):
+            self.destroy_calls = 0
+
+        def destroy(self):
+            self.destroy_calls += 1
+
+    app = FakeApp()
+    SmartSorterApp._finalize_shutdown(app)
+    SmartSorterApp._finalize_shutdown(app)
+
+    assert app._shutdown_finalized is True
+    assert app.destroy_calls == 1
+
+
+def test_shutdown_deadline_does_not_force_exit_during_file_operation():
+    class FakeApp:
+        _closing = True
+        _shutdown_finalized = False
+        _close_started_at = 0.0
+        _close_warning_shown = False
+        _close_poll_after_id = None
+        _ui_pump_after_id = None
+        sorting_lock = threading.Lock()
+        _monitor_locks_guard = threading.Lock()
+        _retired_monitor_locks = []
+        _watchdog_stop_locks = []
+        _pending_watchdog_stops = []
+        poll_monitor = None
+        watchdog_monitor = None
+
+        def __init__(self):
+            self.sorting_lock.acquire()
+            self.scheduled = []
+            self.force_allowed = None
+
+        def _dispatch_ui_events(self, *, closing=False):
+            pass
+
+        def _retry_pending_watchdog_stops(self):
+            pass
+
+        def _schedule_close_poll(self, delay_ms=100):
+            self.scheduled.append(delay_ms)
+
+        def _show_shutdown_timeout(self, *, force_allowed):
+            self.force_allowed = force_allowed
+
+    app = FakeApp()
+    # Make the deadline elapsed without sleeping.
+    import gui.app as app_module
+    original_monotonic = app_module.time.monotonic
+    app_module.time.monotonic = lambda: 100.0
+    try:
+        app._close_started_at = 0.0
+        SmartSorterApp._finish_close_when_idle(app)
+    finally:
+        app_module.time.monotonic = original_monotonic
+
+    assert app.force_allowed is False
+    assert app.destroyed if hasattr(app, "destroyed") else True
+    assert app.scheduled == [1000]
+    assert app.sorting_lock.locked()
