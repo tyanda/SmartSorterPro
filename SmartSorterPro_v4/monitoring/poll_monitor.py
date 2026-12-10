@@ -38,6 +38,12 @@ class PollMonitor:
         with self._state_lock:
             return self._is_monitoring
 
+    @property
+    def is_quiescent(self) -> bool:
+        with self._state_lock:
+            active = self._is_monitoring
+        return not active and not self._lock.locked()
+
     @staticmethod
     def _snapshot(path: str):
         """Capture cheap metadata for immediate children; never reads file data."""
@@ -79,7 +85,13 @@ class PollMonitor:
             "Запущено слежение за папкой: %s (интервал: %d мс)",
             self._path, self._interval_ms,
         )
-        self._run_loop()
+        try:
+            self._run_loop()
+            if not self.is_monitoring:
+                raise RuntimeError("Polling monitor failed to start.")
+        except Exception:
+            self.stop()
+            raise
 
     def stop(self):
         with self._state_lock:
@@ -92,6 +104,7 @@ class PollMonitor:
             except Exception as exc:
                 logger.debug("Не удалось отменить polling callback: %s", exc)
         logger.info("Автоматическое слежение остановлено.")
+        return self.is_quiescent
 
     def _run_loop(self):
         if not self.is_monitoring:
@@ -100,9 +113,18 @@ class PollMonitor:
         try:
             worker.start()
         except RuntimeError:
+            with self._state_lock:
+                self._is_monitoring = False
             logger.exception("Не удалось запустить polling worker")
+            return
         if self._after_func and self.is_monitoring:
-            job = self._after_func(self._interval_ms, self._run_loop)
+            try:
+                job = self._after_func(self._interval_ms, self._run_loop)
+            except Exception:
+                with self._state_lock:
+                    self._is_monitoring = False
+                logger.exception("Не удалось запланировать следующий polling цикл")
+                raise
             with self._state_lock:
                 if self._is_monitoring:
                     self._monitor_job = job

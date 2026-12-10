@@ -15,6 +15,7 @@ UI_EVENT_SORTING_DONE = "sorting_done"
 UI_EVENT_UNDO_DONE = "undo_done"
 UI_EVENT_ANALYSIS_DONE = "analysis_done"
 UI_EVENT_OPERATION_PROGRESS = "operation_progress"
+UI_EVENT_MONITOR_TRANSITION_DONE = "monitor_transition_done"
 _COALESCED_MARKER = "__coalesced__"
 
 

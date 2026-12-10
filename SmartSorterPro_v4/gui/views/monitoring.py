@@ -1,4 +1,4 @@
-"""Monitoring controls reflecting the active Polling or Watchdog implementation."""
+"""Monitoring controls for explicit Polling/Watchdog mode and lifecycle state."""
 
 import customtkinter as ctk
 
@@ -14,7 +14,7 @@ class MonitoringView(BaseView):
         card = SurfaceCard(self)
         card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
-            card, text="СОСТОЯНИЕ", anchor="w",
+            card, text="СОСТОЯНИЕ МОНИТОРИНГА", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
         ).pack(anchor="w", padx=18, pady=(16, 6))
         self.status = ctk.CTkLabel(
@@ -28,6 +28,20 @@ class MonitoringView(BaseView):
         )
         self.detail.pack(fill="x", padx=18, pady=(0, 14))
         bind_responsive_wraplength(self.detail, card)
+
+        ctk.CTkLabel(
+            card, text="РЕЖИМ", anchor="w",
+            text_color=COLORS["text_secondary"], font=make_font("caption", "bold"),
+        ).pack(anchor="w", padx=18, pady=(0, 6))
+        self.mode_option = ctk.CTkOptionMenu(
+            card, values=["Polling", "Watchdog"],
+            command=self.app.set_monitor_mode,
+            width=200, height=36, font=make_font("body"),
+            fg_color=COLORS["surface_alt"], button_color=COLORS["surface_alt"],
+            button_hover_color=COLORS["border"], text_color=COLORS["text"],
+        )
+        self.mode_option.pack(anchor="w", padx=18, pady=(0, 14))
+
         self.toggle_button = ctk.CTkButton(
             card, text="Запустить мониторинг", height=40,
             command=self.app.toggle_monitoring,
@@ -36,9 +50,12 @@ class MonitoringView(BaseView):
         )
         self.toggle_button.pack(anchor="w", padx=18, pady=(0, 16))
         self.scope_note = ctk.CTkLabel(
-            self, text="Polling отслеживает изменения метаданных верхнего уровня. "
-                       "Watchdog, если установлен и выбран в конфигурации, наблюдает за одной "
-                       "папкой без рекурсивного обхода.",
+            self,
+            text=(
+                "Polling периодически сравнивает метаданные файлов верхнего уровня. "
+                "Watchdog реагирует на события файловой системы в одной выбранной папке. "
+                "При недоступности Watchdog приложение не переключается на Polling молча."
+            ),
             wraplength=760, justify="left", anchor="w",
             text_color=COLORS["text_secondary"], font=make_font("body"),
         )
@@ -46,17 +63,49 @@ class MonitoringView(BaseView):
         bind_responsive_wraplength(self.scope_note, self, horizontal_padding=48)
 
     def refresh(self):
-        running = self.app.is_monitoring
-        mode = self.app.monitor_mode_text
+        state = self.app.monitor_state
+        colors = {
+            "Stopped": COLORS["text"],
+            "Starting": COLORS["warning"],
+            "Running": COLORS["success"],
+            "Stopping": COLORS["warning"],
+            "Failed": COLORS["error"],
+        }
         self.status.configure(
-            text=f"Активен · {mode}" if running else "Остановлен",
-            text_color=COLORS["success"] if running else COLORS["text"],
+            text=self.app.monitor_status_text,
+            text_color=colors.get(state, COLORS["text"]),
         )
         self.detail.configure(text=self.app.monitor_detail_text)
+        self.mode_option.set(self.app.requested_monitor_mode)
+        transitioning = state in {"Starting", "Stopping"}
+        self.mode_option.configure(
+            state="disabled" if transitioning or self.app.sorting_in_progress else "normal"
+        )
+
+        active = state == "Running"
+        residual = state == "Failed" and self.app.monitor_active_mode is not None
+        if state == "Starting":
+            button_text = "Запуск мониторинга…"
+        elif state == "Stopping":
+            button_text = "Остановка мониторинга…"
+        elif active:
+            button_text = "Остановить мониторинг"
+        elif residual:
+            button_text = "Повторить остановку"
+        elif state == "Failed":
+            button_text = "Повторить запуск"
+        else:
+            button_text = "Запустить мониторинг"
+
         can_start = self.app.is_selected_path_valid and not self.app.sorting_in_progress
+        button_enabled = (
+            active or residual or (
+                not transitioning and can_start and state in {"Stopped", "Failed"}
+            )
+        )
         self.toggle_button.configure(
-            text="Остановить мониторинг" if running else "Запустить мониторинг",
-            state="normal" if running or can_start else "disabled",
-            fg_color=COLORS["surface_alt"] if running else COLORS["accent"],
-            text_color=COLORS["text"] if running else COLORS["on_accent"],
+            text=button_text,
+            state="normal" if button_enabled else "disabled",
+            fg_color=COLORS["surface_alt"] if active or residual else COLORS["accent"],
+            text_color=COLORS["text"] if active or residual else COLORS["on_accent"],
         )

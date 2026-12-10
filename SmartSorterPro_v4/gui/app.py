@@ -5,6 +5,7 @@ file-operation orchestration and the existing core-service contracts.
 """
 
 import logging
+import copy
 from collections import deque
 import os
 import threading
@@ -20,12 +21,15 @@ from core.sorter import sort_directory
 from core.operation_history import append_operation_record, create_history_record
 from core.sort_plan import build_sort_plan, PlanSummary, PreviewItem, SortPlan
 from core.undo import undo_sorting
-from core.config_loader import get_config, get_last_directory, save_last_directory
+from core.config_loader import (
+    get_config, get_last_directory, reload_config, save_config, save_last_directory,
+)
 from gui.shell.application_shell import ApplicationShell
 from gui.services.ui_event_dispatcher import (
     UIEvent, UIEventDispatcher, OperationProgress, UI_EVENT_STATS,
     UI_EVENT_SORTING_DONE, UI_EVENT_UNDO_DONE,
     UI_EVENT_ANALYSIS_DONE, UI_EVENT_OPERATION_PROGRESS,
+    UI_EVENT_MONITOR_TRANSITION_DONE,
 )
 from gui.views import VIEW_METADATA
 from gui.views.dashboard import DashboardView
@@ -161,6 +165,16 @@ class SmartSorterApp(ctk.CTk):
         self._active_operation_path = None
         self._active_operation_id = None
         self.last_status_text = "Папка не выбрана. Выберите рабочий каталог, чтобы начать."
+        monitoring_config = get_config().get("monitoring", {})
+        self._requested_monitor_mode = (
+            "Watchdog" if monitoring_config.get("use_watchdog", False) else "Polling"
+        )
+        self._active_monitor_mode = None
+        self._monitor_state = "Stopped"
+        self._monitor_error = ""
+        self._monitor_transition_id = 0
+        self._monitor_transition_target = None
+        self._monitor_transition_thread = None
         self._monitor_path = ""
         self._monitor_mode = ""
         self._use_watchdog = False
@@ -242,32 +256,73 @@ class SmartSorterApp(ctk.CTk):
         return plan if selected == planned else None
 
     @property
+    def monitor_state(self) -> str:
+        return self._monitor_state
+
+    @property
+    def requested_monitor_mode(self) -> str:
+        return self._requested_monitor_mode
+
+    @property
+    def monitor_active_mode(self) -> str | None:
+        return self._active_monitor_mode
+
+    @property
     def is_monitoring(self) -> bool:
-        return self.poll_monitor.is_monitoring or self.watchdog_monitor.is_monitoring
+        return (
+            self._monitor_state in {"Starting", "Running", "Stopping"}
+            or (
+                self._monitor_state == "Failed"
+                and self._active_monitor_mode is not None
+            )
+            or self.poll_monitor.is_monitoring
+            or self.watchdog_monitor.is_monitoring
+        )
 
     @property
     def monitor_mode_text(self) -> str:
-        if self.watchdog_monitor.is_monitoring:
-            return "Watchdog"
-        if self.poll_monitor.is_monitoring:
-            return "Polling"
-        return "не выбран"
+        return self._active_monitor_mode or self._requested_monitor_mode
 
     @property
     def monitor_status_text(self) -> str:
-        return f"Активен · {self.monitor_mode_text}" if self.is_monitoring else "Остановлен"
+        labels = {
+            "Stopped": "Остановлен",
+            "Starting": "Запуск…",
+            "Running": f"Активен · {self._active_monitor_mode or self._requested_monitor_mode}",
+            "Stopping": "Остановка…",
+            "Failed": "Ошибка мониторинга",
+        }
+        return labels.get(self._monitor_state, self._monitor_state)
 
     @property
     def monitor_detail_text(self) -> str:
-        if self.is_monitoring:
-            return f"Наблюдаемая папка: {self._monitor_path or self.selected_path_display}"
+        state = self._monitor_state
+        if state == "Running":
+            return (
+                f"Активный режим: {self._active_monitor_mode}. "
+                f"Наблюдаемая папка: {self._monitor_path or self.selected_path_display}"
+            )
+        if state == "Starting":
+            return f"Запуск режима {self._requested_monitor_mode}…"
+        if state == "Stopping":
+            return "Ожидание завершения активного callback перед переключением режима."
+        if state == "Failed":
+            residual = (
+                f" Предыдущий режим {self._active_monitor_mode} ещё не подтверждён как остановленный."
+                if self._active_monitor_mode else ""
+            )
+            return f"{self._monitor_error or 'Не удалось изменить состояние мониторинга.'}{residual}"
         if not self.is_selected_path_valid:
             return "Выберите существующую обычную папку для запуска мониторинга."
-        config = self.get_config().get("monitoring", {})
-        configured = "Watchdog" if config.get("use_watchdog", False) else "Polling"
-        if configured == "Watchdog" and not self.watchdog_monitor.is_available:
-            configured = "Polling (Watchdog недоступен)"
-        return f"Готов к запуску · настроенный режим: {configured}"
+        if (
+            self._requested_monitor_mode == "Watchdog"
+            and not self.watchdog_monitor.is_available
+        ):
+            return (
+                "Выбран Watchdog, но зависимость недоступна. Установите watchdog "
+                "или переключитесь на Polling. Автоматического fallback нет."
+            )
+        return f"Готов к запуску · выбранный режим: {self._requested_monitor_mode}"
 
     @property
     def operation_status_text(self) -> str:
@@ -308,7 +363,11 @@ class SmartSorterApp(ctk.CTk):
     def _refresh_header_status(self):
         if self.sorting_in_progress:
             self.shell.header.set_status("ОПЕРАЦИЯ", COLORS["warning"])
-        elif self.is_monitoring:
+        elif self._monitor_state == "Failed":
+            self.shell.header.set_status("ОШИБКА", COLORS["error"])
+        elif self._monitor_state in {"Starting", "Stopping"}:
+            self.shell.header.set_status("МОНИТОРИНГ", COLORS["warning"])
+        elif self._monitor_state == "Running":
             self.shell.header.set_status("МОНИТОРИНГ", COLORS["success"])
         else:
             self.shell.header.set_status("ГОТОВО", COLORS["success"])
@@ -874,44 +933,252 @@ class SmartSorterApp(ctk.CTk):
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
-    def toggle_monitoring(self):
-        """Stop is always available even if the watched path disappeared."""
-        if self.is_monitoring:
-            if self._use_watchdog:
-                self.watchdog_monitor.stop()
-            else:
-                self.poll_monitor.stop()
-            self._monitor_path = ""
-            logger.info("Автоматический мониторинг остановлен.")
+    def set_monitor_mode(self, mode: str) -> bool:
+        """Persist the requested mode and serialize a live mode transition."""
+        if mode not in {"Polling", "Watchdog"}:
+            logger.warning("Игнорируется неизвестный режим мониторинга: %s", mode)
             self.refresh_views()
+            return False
+        if self._monitor_state in {"Starting", "Stopping"}:
+            return False
+        if self.sorting_in_progress:
+            messagebox.showwarning(
+                "Операция занята",
+                "Изменить режим мониторинга можно после завершения текущей операции.",
+                parent=self,
+            )
+            self.refresh_views()
+            return False
+
+        if (
+            mode == self._requested_monitor_mode
+            and not (
+                self._monitor_state == "Failed"
+                and self._active_monitor_mode is not None
+            )
+            and self._active_monitor_mode in {None, mode}
+        ):
+            self.refresh_views()
+            return True
+
+        candidate = copy.deepcopy(self.get_config())
+        candidate.setdefault("monitoring", {})["use_watchdog"] = mode == "Watchdog"
+        if not save_config(candidate):
+            messagebox.showerror(
+                "Ошибка конфигурации",
+                "Не удалось сохранить выбранный режим мониторинга.",
+                parent=self,
+            )
+            self.refresh_views()
+            return False
+        reload_config()
+        self._requested_monitor_mode = mode
+        logger.info("Выбран режим мониторинга: %s", mode)
+
+        if self._active_monitor_mode is not None:
+            self._begin_monitor_transition(mode)
+        else:
+            self.refresh_views()
+        return True
+
+    def toggle_monitoring(self):
+        """Start, stop or retry a serialized monitoring transition."""
+        if self._monitor_state in {"Starting", "Stopping"}:
             return
+        if self._monitor_state == "Running" or self._active_monitor_mode is not None:
+            self._begin_monitor_transition(None)
+            return
+        if self.sorting_in_progress:
+            messagebox.showwarning(
+                "Операция занята",
+                "Дождитесь завершения текущей операции.",
+                parent=self,
+            )
+            return
+        self._start_monitor(self._requested_monitor_mode)
+
+    def _start_monitor(self, mode: str) -> bool:
+        if self._closing:
+            return False
+        self._monitor_state = "Starting"
+        self._monitor_error = ""
+        self.refresh_views()
+        if self.sorting_in_progress:
+            self._monitor_state = "Failed"
+            self._monitor_error = "Дождитесь завершения текущей файловой операции."
+            self.refresh_views()
+            return False
 
         path = self._validate_operation_path()
         if path is None:
-            return
-        if self.sorting_in_progress:
-            messagebox.showwarning("Операция занята", "Дождитесь завершения текущей операции.")
-            return
+            self._monitor_state = "Failed"
+            self._monitor_error = "Не выбрана допустимая рабочая папка."
+            self.refresh_views()
+            return False
 
         try:
-            config = self.get_config()
-            monitoring = config.get("monitoring", {})
-            use_watchdog = bool(monitoring.get("use_watchdog", False))
-            if use_watchdog and self.watchdog_monitor.is_available:
+            if mode == "Watchdog":
+                if not self.watchdog_monitor.is_available:
+                    raise RuntimeError(
+                        "Watchdog недоступен. Установите зависимость или выберите Polling."
+                    )
                 self.watchdog_monitor.start(path)
-                self._use_watchdog = True
-                self._monitor_mode = "Watchdog"
-            else:
-                interval = monitoring.get("poll_interval_ms", 5000)
+                if not self.watchdog_monitor.is_monitoring:
+                    raise RuntimeError("Watchdog не подтвердил запуск.")
+            elif mode == "Polling":
+                interval = self.get_config().get("monitoring", {}).get(
+                    "poll_interval_ms", 5000
+                )
                 self.poll_monitor.start(path, interval)
-                self._use_watchdog = False
-                self._monitor_mode = "Polling"
+                if not self.poll_monitor.is_monitoring:
+                    raise RuntimeError("Polling не подтвердил запуск.")
+            else:
+                raise ValueError(f"Неизвестный режим мониторинга: {mode}")
+
+            self._active_monitor_mode = mode
             self._monitor_path = path
-            logger.info("Мониторинг запущен: %s (%s)", path, self._monitor_mode)
+            self._monitor_mode = mode
+            self._use_watchdog = mode == "Watchdog"
+            self._monitor_state = "Running"
+            logger.info("Мониторинг запущен: %s (%s)", path, mode)
+            self.refresh_views()
+            return True
         except Exception as exc:
-            logger.exception("Не удалось изменить состояние мониторинга")
-            messagebox.showerror("Ошибка мониторинга", str(exc))
+            logger.exception("Не удалось запустить режим мониторинга %s", mode)
+            self._monitor_state = "Failed"
+            self._monitor_error = str(exc)
+            if not self.poll_monitor.is_quiescent:
+                self._active_monitor_mode = "Polling"
+                self.poll_monitor.stop()
+            elif not self.watchdog_monitor.is_quiescent:
+                self._active_monitor_mode = "Watchdog"
+            else:
+                self._active_monitor_mode = None
+                self._monitor_path = ""
+                self._monitor_mode = ""
+                self._use_watchdog = False
+            self.refresh_views()
+            messagebox.showerror("Ошибка мониторинга", self._monitor_error, parent=self)
+            if self._active_monitor_mode is not None:
+                self._begin_monitor_transition(None)
+            return False
+
+    def _begin_monitor_transition(self, target_mode: str | None) -> bool:
+        if target_mode not in {None, "Polling", "Watchdog"}:
+            raise ValueError(f"Unknown monitoring target: {target_mode}")
+        if self._monitor_state in {"Starting", "Stopping"}:
+            return False
+
+        current_mode = self._active_monitor_mode
+        if current_mode is None:
+            if target_mode is None:
+                self._monitor_state = "Stopped"
+                self._monitor_path = ""
+                self.refresh_views()
+                return True
+            return self._start_monitor(target_mode)
+
+        if current_mode == "Polling":
+            # PollMonitor owns a Tk after() callback; cancel it on the Tk thread.
+            self.poll_monitor.stop()
+
+        self._monitor_transition_id += 1
+        transition_id = self._monitor_transition_id
+        self._monitor_transition_target = target_mode
+        self._monitor_state = "Stopping"
+        self._monitor_error = ""
         self.refresh_views()
+        worker = threading.Thread(
+            target=self._stop_monitor_worker,
+            args=(transition_id, current_mode, target_mode),
+            daemon=False,
+        )
+        self._monitor_transition_thread = worker
+        try:
+            worker.start()
+            return True
+        except Exception as exc:
+            logger.exception("Не удалось запустить поток остановки мониторинга")
+            self._monitor_state = "Failed"
+            self._monitor_error = f"Не удалось остановить мониторинг: {exc}"
+            self.refresh_views()
+            return False
+
+    def _stop_monitor_worker(
+        self,
+        transition_id: int,
+        current_mode: str,
+        target_mode: str | None,
+    ) -> None:
+        """Stop the selected monitor and wait until no callback can still run."""
+        error = None
+        try:
+            monitor = (
+                self.poll_monitor if current_mode == "Polling"
+                else self.watchdog_monitor
+            )
+            if current_mode == "Watchdog":
+                stopped = monitor.stop()
+                if stopped is False:
+                    raise TimeoutError(
+                        "Поток Watchdog не завершился; новый монитор не будет запущен."
+                    )
+
+            if not wait_for_monitor_quiescence(monitor, timeout=30):
+                raise TimeoutError(
+                    f"Режим {current_mode} не завершил callback за 30 секунд."
+                )
+            if monitor.is_monitoring or not monitor.is_quiescent:
+                raise RuntimeError(
+                    f"Режим {current_mode} не подтвердил полную остановку."
+                )
+        except Exception as exc:
+            error = str(exc)
+            logger.exception("Не удалось безопасно завершить режим %s", current_mode)
+
+        self._ui_event_dispatcher.publish(
+            UIEvent(
+                UI_EVENT_MONITOR_TRANSITION_DONE,
+                (transition_id, current_mode, target_mode, error),
+            )
+        )
+
+    def _monitor_transition_done(
+        self,
+        transition_id: int,
+        previous_mode: str,
+        target_mode: str | None,
+        error: str | None,
+    ) -> None:
+        if transition_id != self._monitor_transition_id or self._closing:
+            return
+        self._monitor_transition_thread = None
+        self._monitor_transition_target = None
+        if error:
+            self._monitor_state = "Failed"
+            self._monitor_error = error
+            monitor = (
+                self.poll_monitor if previous_mode == "Polling"
+                else self.watchdog_monitor
+            )
+            if monitor.is_quiescent:
+                self._active_monitor_mode = None
+                self._monitor_path = ""
+                self._monitor_mode = ""
+                self._use_watchdog = False
+            self.refresh_views()
+            return
+
+        self._active_monitor_mode = None
+        self._monitor_path = ""
+        self._monitor_mode = ""
+        self._use_watchdog = False
+        self._monitor_state = "Stopped"
+        if target_mode is None:
+            self.refresh_views()
+            logger.info("Мониторинг остановлен.")
+            return
+        self._start_monitor(target_mode)
 
     def _auto_sort_callback(self, path: str):
         """Callback для мониторинга; core lock сериализует файловые операции."""
@@ -1081,6 +1348,8 @@ class SmartSorterApp(ctk.CTk):
                     self._sorting_done(*event.args)
                 elif event.name == UI_EVENT_UNDO_DONE:
                     self._undo_done(*event.args)
+                elif event.name == UI_EVENT_MONITOR_TRANSITION_DONE:
+                    self._monitor_transition_done(*event.args)
                 else:
                     logger.warning("Неизвестное UI-событие: %s", event.name)
             except Exception:
@@ -1097,14 +1366,17 @@ class SmartSorterApp(ctk.CTk):
                 pass
             self._ui_pump_after_id = None
         self.cancel_event.set()
-        try:
-            self.poll_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Polling при закрытии")
-        try:
-            self.watchdog_monitor.stop()
-        except Exception:
-            logger.exception("Ошибка остановки Watchdog при закрытии")
+        if self._monitor_state != "Stopping":
+            try:
+                if self._active_monitor_mode == "Polling" or self.poll_monitor.is_monitoring:
+                    self.poll_monitor.stop()
+                if (
+                    self._active_monitor_mode == "Watchdog"
+                    or not self.watchdog_monitor.is_quiescent
+                ):
+                    self.watchdog_monitor.stop()
+            except Exception:
+                logger.exception("Ошибка остановки мониторинга при закрытии")
         handler = getattr(self, "log_handler", None)
         if handler:
             logger.removeHandler(handler)
@@ -1115,10 +1387,19 @@ class SmartSorterApp(ctk.CTk):
         dispatcher = getattr(self, "_ui_event_dispatcher", None)
         if dispatcher is not None:
             self._dispatch_ui_events(closing=True)
+        transition_thread = getattr(self, "_monitor_transition_thread", None)
+        poll_idle = getattr(
+            self.poll_monitor, "is_quiescent", not self.poll_monitor._lock.locked()
+        )
+        watchdog_idle = getattr(
+            self.watchdog_monitor, "is_quiescent",
+            not self.watchdog_monitor._lock.locked(),
+        )
         if (
             self.sorting_lock.locked()
-            or self.poll_monitor._lock.locked()
-            or self.watchdog_monitor._lock.locked()
+            or not poll_idle
+            or not watchdog_idle
+            or (transition_thread is not None and transition_thread.is_alive())
         ):
             self.after(100, self._finish_close_when_idle)
             return
