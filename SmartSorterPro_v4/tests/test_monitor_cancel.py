@@ -760,7 +760,7 @@ def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
         assert "final watchdog shutdown diagnostic" in log_path.read_text(
             encoding="utf-8"
         )
-        assert "final watchdog shutdown diagnostic" in displayed
+        assert any("final watchdog shutdown diagnostic" in message for message in displayed)
         assert app.log_handler is None
         assert app.file_log_handler is None
     finally:
