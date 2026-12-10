@@ -136,6 +136,30 @@ def test_plan_marks_unsafe_classifier_destination_as_error(tmp_path, monkeypatch
     assert source.read_bytes() == b"photo"
 
 
+def test_plan_reports_unsafe_conflict_rename_candidate(tmp_path, monkeypatch):
+    _prepare(monkeypatch)
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"source")
+    destination_dir = tmp_path / "Images_Web"
+    destination_dir.mkdir()
+    (destination_dir / "photo.jpg").write_bytes(b"existing")
+    outside = tmp_path.parent / f"{tmp_path.name}_outside"
+    outside.write_bytes(b"outside")
+    link = destination_dir / "photo_1.jpg"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available")
+    monkeypatch.setattr(sorter, "are_files_duplicates", lambda *_args: False)
+
+    plan = build_sort_plan(str(tmp_path))
+
+    assert plan.status == "partial"
+    assert plan.summary.errors == 1
+    assert plan.rows[0].outcome == "error"
+    assert source.read_bytes() == b"source"
+    assert outside.read_bytes() == b"outside"
+
 def test_plan_marks_locked_files_as_skipped(tmp_path, monkeypatch):
     _prepare(monkeypatch)
     source = tmp_path / "busy.txt"
