@@ -564,9 +564,7 @@ def test_watchdog_thread_start_failure_uses_nonblocking_stop(monkeypatch, tmp_pa
 
     real_start = threading.Thread.start
     def fail_stop_worker(thread):
-        if thread.name == "watchdog-stop-worker":
-            raise RuntimeError("simulated thread resource exhaustion")
-        return real_start(thread)
+        raise RuntimeError("simulated thread resource exhaustion")
     monkeypatch.setattr(threading.Thread, "start", fail_stop_worker)
 
     SmartSorterApp.toggle_monitoring(app)
