@@ -644,6 +644,62 @@ def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
 
 
 
+def test_close_retries_watchdog_finalizer_after_worker_start_failure(tmp_path):
+    app = MonitorHarness(tmp_path)
+    stopped = threading.Event()
+
+    class RetryableMonitor:
+        def stop(self, *, wait=True):
+            stopped.set()
+            return True
+
+    monitor = RetryableMonitor()
+    stop_lock = threading.Lock()
+    stop_lock.acquire()
+    app._retired_monitor_locks.append(stop_lock)
+    app._pending_watchdog_stops.append((monitor, stop_lock))
+
+    SmartSorterApp._retry_pending_watchdog_stops(app)
+
+    assert stopped.wait(2)
+    for _ in range(100):
+        if not stop_lock.locked():
+            break
+        threading.Event().wait(0.01)
+
+    assert not stop_lock.locked()
+    assert app._pending_watchdog_stops == []
+
+
+def test_watchdog_finalizer_retains_lock_when_observer_is_still_alive(monkeypatch, tmp_path):
+    import monitoring.watchdog_monitor as watchdog_module
+    from monitoring.watchdog_monitor import WatchdogMonitor
+
+    class LiveObserver:
+        def schedule(self, _handler, _path, recursive=False):
+            pass
+        def start(self):
+            pass
+        def stop(self):
+            pass
+        def join(self, timeout=None):
+            pass
+        def is_alive(self):
+            return True
+
+    observer = LiveObserver()
+    monkeypatch.setattr(watchdog_module, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watchdog_module, "Observer", lambda: observer)
+
+    monitor = WatchdogMonitor(lambda _path: None)
+    monitor.start(str(tmp_path))
+    monitor.request_stop()
+
+    assert monitor.stop(wait=True) is False
+    assert monitor._observer is observer
+    assert monitor._event_handler is not None
+
+
 def test_watchdog_request_stop_does_not_stop_or_join_observer(monkeypatch, tmp_path):
     import monitoring.watchdog_monitor as watchdog_module
     from monitoring.watchdog_monitor import WatchdogMonitor
