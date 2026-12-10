@@ -54,7 +54,8 @@ def compute_visible_range(
 
 
 def pool_size_for_viewport(
-    viewport_height: int, row_height: int = 36, buffer: int = 2
+    viewport_height: int, row_height: int = 36, buffer: int = 2,
+    total_rows: int | None = None,
 ) -> int:
     """Calculate the maximum row-widget pool from viewport geometry only."""
     if isinstance(viewport_height, bool) or not isinstance(viewport_height, int) or viewport_height < 1:
@@ -63,7 +64,12 @@ def pool_size_for_viewport(
         raise ValueError("row_height must be a positive integer")
     if isinstance(buffer, bool) or not isinstance(buffer, int) or buffer < 0:
         raise ValueError("buffer must be a non-negative integer")
-    return max(1, math.ceil(viewport_height / row_height) + buffer * 2)
+    required = max(1, math.ceil(viewport_height / row_height) + buffer * 2)
+    if total_rows is not None:
+        if isinstance(total_rows, bool) or not isinstance(total_rows, int) or total_rows < 0:
+            raise ValueError("total_rows must be a non-negative integer or None")
+        return min(required, total_rows) if total_rows else 0
+    return required
 
 
 def _row_value(row, column: str) -> str:
@@ -263,7 +269,10 @@ class VirtualTable(ctk.CTkFrame):
         else:
             self._sort_key = column
             self._sort_reverse = False
+        self._selected_index = None
         self._apply_model()
+        if self.on_select:
+            self.on_select(None)
 
     def set_empty_message(self, message: str) -> None:
         self._empty_message = str(message or "Нет строк для отображения.")
@@ -330,6 +339,13 @@ class VirtualTable(ctk.CTkFrame):
             label.bind("<Button-1>", lambda _event, slot=frame: self._on_row_click(slot))
             labels.append(label)
         frame.bind("<Button-1>", lambda _event, slot=frame: self._on_row_click(slot))
+        frame.bind("<MouseWheel>", self._on_mousewheel, add="+")
+        frame.bind("<Button-4>", self._on_mousewheel_linux, add="+")
+        frame.bind("<Button-5>", self._on_mousewheel_linux, add="+")
+        for label in labels:
+            label.bind("<MouseWheel>", self._on_mousewheel, add="+")
+            label.bind("<Button-4>", self._on_mousewheel_linux, add="+")
+            label.bind("<Button-5>", self._on_mousewheel_linux, add="+")
         window = self.canvas.create_window(
             0, 0, anchor="nw", window=frame, width=1, height=self.row_height
         )
@@ -350,7 +366,7 @@ class VirtualTable(ctk.CTkFrame):
         try:
             width = max(1, self.canvas.winfo_width())
             height = max(1, self.canvas.winfo_height())
-            required = pool_size_for_viewport(height, self.row_height, self.buffer)
+            required = pool_size_for_viewport(height, self.row_height, self.buffer, len(self._rows))
             self._ensure_pool(required)
             start, end = compute_visible_range(
                 len(self._rows),
