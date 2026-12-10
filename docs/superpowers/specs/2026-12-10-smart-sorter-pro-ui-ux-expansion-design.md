@@ -190,7 +190,10 @@ A category is referenced across multiple configuration maps. Create, rename and 
 - Rename is a single logical edit across all known references, not a sequence of partially committed writes.
 - Delete requires explicit confirmation and a clear description of which rules will be removed.
 - Invalid or unsafe category names must be rejected before persistence.
-- Duplicate extensions and ambiguous category ownership require an explicit validation policy based on the actual classifier's precedence; implementation must inspect and test the current classifier before deciding whether to reject or warn.
+- Built-in category names are stable identifiers because the deterministic semantic/content classifier returns them directly. Built-in categories may have their rules edited, but cannot be renamed or deleted in this phase. User-defined categories may be renamed and deleted.
+- The active classifier precedence is: built-in semantic patterns, filename-date heuristics, content signatures, configured filename patterns, then extension lookup. The final extension lookup iterates the configured mapping in insertion order, so the first category containing a matching extension wins.
+- The current default configuration has no duplicate extension ownership. The editor rejects cross-category duplicate extensions and exact duplicate filename patterns instead of relying on insertion-order ambiguity.
+- Category rename/delete must preserve unknown forward-compatible keys and must not introduce a parallel persistence path.
 - Do not silently discard existing user rules.
 
 ### 6.4 Acceptance criteria

@@ -312,11 +312,11 @@ Do not create a module from this table blindly. First inspect the live tree and 
 - Persistence remains `core.config_loader.save_config()`; do not introduce a parallel writer or JSON schema.
 - The GUI displays field-level validation errors and saves only a fully validated copy.
 
-- [ ] **Step 1: Inspect actual classifier precedence**
+- [x] **Step 1: Inspect actual classifier precedence**
   
-  Trace extension lookup, semantic patterns, aliases and date rules in the active classifier and sorter. Add characterization tests for duplicate extensions and ambiguous category ownership before selecting reject-versus-warning behavior. Record the observed precedence in the design docs.
+  Verified the order: semantic patterns → date heuristics → content signatures → configured filename patterns → extension lookup. Extension lookup is first-match in config mapping insertion order. The current default config has no duplicate extension owners. The editor rejects cross-category duplicate extensions and exact duplicate filename patterns. Built-in category names are protected because the classifier emits them directly and config loading restores default categories; custom categories remain renameable/deletable. Added characterization coverage in `tests/test_config_editor.py`.
 
-- [ ] **Step 2: Write failing pure-helper tests**
+- [x] **Step 2: Write pure-helper and classifier-characterization tests**
   
   Cover category add/rename/delete across all four maps; duplicate extension policy based on Step 1; invalid category names; invalid extensions; empty values; duplicate names; preserved unknown keys; no mutation of original config; and malformed existing config behavior.
 
@@ -326,17 +326,19 @@ Do not create a module from this table blindly. First inspect the live tree and 
   python -m pytest tests/test_config_editor.py -q
   ```
 
-- [ ] **Step 4: Implement pure config editing helpers**
+  Execution note: a separate pre-implementation red-phase run was not available without a local repository checkout. The tests are included in the targeted Windows CI run after implementation; this deviation is not represented as a completed red phase.
+
+- [x] **Step 4: Implement pure config editing helpers**
   
   Implement focused functions in `core/config_editor.py`. Category rename is one in-memory transaction over a detached copy; delete requires an explicit UI confirmation and removes only documented references.
 
-- [ ] **Step 5: Connect editor to existing persistence**
+- [x] **Step 5: Connect editor to existing persistence**
   
   Validate before calling `save_config()`. On validation or write failure, preserve the active in-memory configuration and prior on-disk file. Refresh consumers only after confirmed save success. Preserve unknown keys unless the existing validator explicitly rejects them.
 
-- [ ] **Step 6: Implement guided Settings UI**
+- [x] **Step 6: Implement guided Settings UI**
   
-  Support only `extensions`, `folder_aliases`, `name_patterns`, and `date_sort_categories`. Do not add a general-purpose JSON editor. Show the real active config path, field errors, save/cancel and explicit delete confirmation.
+  Support only `extensions`, `folder_aliases`, `name_patterns`, and `date_sort_categories`. Do not add a general-purpose JSON editor. Show the real active config path, validation errors, save/cancel and explicit delete confirmation. Built-in category names are read-only; user-defined category names can be changed.
 
 - [ ] **Step 7: Run config safety and full tests, then commit**
   
