@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from gui.app import SmartSorterApp
 from gui.services.ui_event_dispatcher import UIEventDispatcher
 from monitoring.poll_monitor import PollMonitor
-from monitoring.watchdog_monitor import WATCHDOG_AVAILABLE
+from monitoring.watchdog_monitor import WatchdogMonitor, WATCHDOG_AVAILABLE
 
 
 class MonitorHarness:
@@ -24,6 +24,7 @@ class MonitorHarness:
         self._close_poll_after_id = None
         self._close_started_at = None
         self._close_warning_shown = False
+        self.shutdown_timeout_calls = []
         self.sorting_in_progress = False
         self.sorting_lock = threading.Lock()
         self.operation_state = "Idle"
@@ -130,6 +131,12 @@ class MonitorHarness:
 
     def _log_shutdown_error(self, message):
         return SmartSorterApp._log_shutdown_error(self, message)
+
+    def _finalize_shutdown(self):
+        return SmartSorterApp._finalize_shutdown(self)
+
+    def _show_shutdown_timeout(self, *, force_allowed):
+        self.shutdown_timeout_calls.append(force_allowed)
 
     def _finish_close_when_idle(self):
         return SmartSorterApp._finish_close_when_idle(self)
@@ -664,12 +671,12 @@ def test_shutdown_uses_one_poll_chain_and_warns_after_deadline(tmp_path, monkeyp
     app._close_started_at = 100.0
     app.sorting_lock.acquire()
     monkeypatch.setattr(app_module.time, "monotonic", lambda: 111.0)
-    monkeypatch.setattr(app_module.messagebox, "showwarning", lambda *_args: None)
 
     SmartSorterApp._finish_close_when_idle(app)
     SmartSorterApp._finish_close_when_idle(app)
 
     assert app._close_warning_shown
+    assert app.shutdown_timeout_calls == [False]
     assert len(app.scheduled) == 1
     assert app.scheduled[0][0] == 1000
     assert app._close_poll_after_id == 1
@@ -1073,6 +1080,12 @@ def test_shutdown_deadline_does_not_force_exit_during_file_operation():
 
         def _retry_pending_watchdog_stops(self):
             pass
+
+        def _shutdown_locks(self):
+            return SmartSorterApp._shutdown_locks(self)
+
+        def _log_shutdown_error(self, message):
+            return SmartSorterApp._log_shutdown_error(self, message)
 
         def _schedule_close_poll(self, delay_ms=100):
             self.scheduled.append(delay_ms)
