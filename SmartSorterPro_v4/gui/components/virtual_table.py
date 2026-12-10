@@ -154,8 +154,9 @@ class VirtualTable(ctk.CTkFrame):
         if buffer < 0:
             raise ValueError("buffer must be non-negative")
 
-        self.row_height = int(round(self._apply_widget_scaling(row_height)))
-        height = int(round(self._apply_widget_scaling(height)))
+        self.row_height = row_height
+        self._row_height_px = int(round(self._apply_widget_scaling(row_height)))
+        canvas_height_px = int(round(self._apply_widget_scaling(height)))
         self.buffer = buffer
         self.on_select = on_select
         self.root_path = ""
@@ -197,14 +198,14 @@ class VirtualTable(ctk.CTkFrame):
 
         self.canvas = tk.Canvas(
             self,
-            height=height,
+            height=canvas_height_px,
             highlightthickness=2,
             highlightbackground=_appearance_color("border"),
             highlightcolor=_appearance_color("focus"),
             borderwidth=0,
             background=_appearance_color("surface"),
             takefocus=1,
-            yscrollincrement=row_height,
+            yscrollincrement=self._row_height_px,
         )
         self.canvas.grid(row=1, column=0, sticky="nsew")
         self.scrollbar = ctk.CTkScrollbar(
@@ -303,7 +304,7 @@ class VirtualTable(ctk.CTkFrame):
             self.canvas.grid()
             self.scrollbar.grid()
             self.canvas.configure(
-                scrollregion=(0, 0, max(1, self.canvas.winfo_width()), len(self._rows) * self.row_height)
+                scrollregion=(0, 0, max(1, self.canvas.winfo_width()), len(self._rows) * self._row_height_px)
             )
             self.canvas.yview_moveto(0)
             self.after_idle(self._render_visible)
@@ -355,7 +356,7 @@ class VirtualTable(ctk.CTkFrame):
             label.bind("<Button-4>", self._on_mousewheel_linux, add="+")
             label.bind("<Button-5>", self._on_mousewheel_linux, add="+")
         window = self.canvas.create_window(
-            0, 0, anchor="nw", window=frame, width=1, height=self.row_height
+            0, 0, anchor="nw", window=frame, width=1, height=self._row_height_px
         )
         return {"frame": frame, "labels": labels, "window": window, "index": None}
 
@@ -374,7 +375,7 @@ class VirtualTable(ctk.CTkFrame):
         try:
             width = max(1, self.canvas.winfo_width())
             height = max(1, self.canvas.winfo_height())
-            required = pool_size_for_viewport(height, self.row_height, self.buffer, len(self._rows))
+            required = pool_size_for_viewport(height, self._row_height_px, self.buffer, len(self._rows))
             self._ensure_pool(required)
             start, end = compute_visible_range(
                 len(self._rows),
@@ -383,7 +384,7 @@ class VirtualTable(ctk.CTkFrame):
                 self.row_height,
                 self.buffer,
             )
-            self.canvas.configure(scrollregion=(0, 0, width, max(height, len(self._rows) * self.row_height)))
+            self.canvas.configure(scrollregion=(0, 0, width, max(height, len(self._rows) * self._row_height_px)))
             for pool_index, slot in enumerate(self._row_pool):
                 row_index = start + pool_index
                 if row_index >= end or row_index >= len(self._rows):
@@ -413,7 +414,7 @@ class VirtualTable(ctk.CTkFrame):
                             "error": COLORS["error"],
                         }.get(row.outcome, COLORS["text"])
                     label.configure(text=value, text_color=color)
-                self.canvas.coords(slot["window"], 0, row_index * self.row_height)
+                self.canvas.coords(slot["window"], 0, row_index * self._row_height_px)
                 self.canvas.itemconfigure(
                     slot["window"], state="normal", width=width, height=self.row_height
                 )
@@ -470,8 +471,8 @@ class VirtualTable(ctk.CTkFrame):
         self._selected_index = max(0, min(len(self._rows) - 1, index))
         top = max(0, self.canvas.canvasy(0))
         bottom = top + max(1, self.canvas.winfo_height())
-        row_top = self._selected_index * self.row_height
-        row_bottom = row_top + self.row_height
+        row_top = self._selected_index * self._row_height_px
+        row_bottom = row_top + self._row_height_px
         if row_top < top:
             self.canvas.yview_moveto(row_top / max(1, len(self._rows) * self.row_height))
         elif row_bottom > bottom:
