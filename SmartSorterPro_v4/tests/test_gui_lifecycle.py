@@ -430,12 +430,18 @@ def test_shutdown_always_destroys_window_when_log_cleanup_fails(monkeypatch):
             self.destroyed = True
 
     app = FakeApp()
+
+    # Keep references because shutdown intentionally clears app attributes.
+    gui_handler = app.log_handler
+    file_handler = app.file_log_handler
+    dispatcher = app._ui_event_dispatcher
+
     SmartSorterApp._finish_close_when_idle(app)
 
-    assert app.log_handler.closed
-    assert app.file_log_handler.flushed
-    assert app.file_log_handler.closed
-    assert app._ui_event_dispatcher.closed
+    assert gui_handler.closed
+    assert file_handler.flushed
+    assert file_handler.closed
+    assert dispatcher.closed
     assert app.log_handler is None
     assert app.file_log_handler is None
     assert app.destroyed
