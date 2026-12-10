@@ -410,3 +410,114 @@ def test_fast_stop_start_never_clears_old_generation_cancellation(
     assert old_cancelled.is_set()
 
     _stop(app)
+
+
+def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
+    monkeypatch, tmp_path
+):
+    import gui.app as app_module
+    from core import sorter
+
+    app = MonitorHarness(tmp_path)
+    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
+    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
+
+    old_started = threading.Event()
+    old_cancelled = threading.Event()
+    old_finished = threading.Event()
+    allow_old_finish = threading.Event()
+    new_attempted = threading.Event()
+    new_started = threading.Event()
+
+    calls = []
+    calls_lock = threading.Lock()
+    worker_errors = []
+    second_event = None
+    real_sort_directory = app_module.sort_directory
+
+    def controlled_sort_unlocked(_path, **kwargs):
+        cancel_flag = kwargs["cancel_flag"]
+        with calls_lock:
+            calls.append(cancel_flag)
+            call_number = len(calls)
+
+        if call_number == 1:
+            old_started.set()
+            if not cancel_flag.wait(2):
+                worker_errors.append("old generation did not receive cancellation")
+            old_cancelled.set()
+            if not allow_old_finish.wait(2):
+                worker_errors.append("old generation was not released")
+            old_finished.set()
+        elif call_number == 2:
+            new_started.set()
+        else:
+            worker_errors.append(f"unexpected sort call number: {call_number}")
+
+        return 0, 0, 0, 0
+
+    def tracked_sort_directory(path, **kwargs):
+        if kwargs.get("cancel_flag") is second_event:
+            new_attempted.set()
+        return real_sort_directory(path, **kwargs)
+
+    # Keep the real sort_directory wrapper and its filesystem_operation lock.
+    # Only replace the unlocked filesystem implementation used underneath it.
+    monkeypatch.setattr(sorter, "_sort_directory_unlocked", controlled_sort_unlocked)
+    monkeypatch.setattr(app_module, "sort_directory", tracked_sort_directory)
+
+    old_monitor = _start(app)
+    first_event = app.current_monitor_event
+    old_worker = threading.Thread(
+        target=old_monitor._sort_callback, args=(app.path,)
+    )
+    new_worker = None
+
+    try:
+        old_worker.start()
+        assert old_started.wait(2), "old generation did not enter sorting"
+
+        _stop(app)
+        new_monitor = _start(app)
+        second_event = app.current_monitor_event
+        assert second_event is not None
+        assert first_event is not second_event
+
+        new_worker = threading.Thread(
+            target=new_monitor._sort_callback, args=(app.path,)
+        )
+        new_worker.start()
+
+        # The new callback reaches the real serialization wrapper while the
+        # cancelled old operation still owns filesystem_operation().
+        assert new_attempted.wait(2), "new generation did not attempt sorting"
+        assert old_cancelled.wait(2), "old generation did not observe cancellation"
+        assert not new_started.is_set(), (
+            "new generation entered the unlocked sorter before the old one exited"
+        )
+
+        allow_old_finish.set()
+        assert old_finished.wait(2), "old generation did not finish"
+        assert new_started.wait(2), "new generation did not enter sorting"
+
+        old_worker.join(2)
+        new_worker.join(2)
+
+        assert not old_worker.is_alive(), "old worker did not terminate"
+        assert not new_worker.is_alive(), "new worker did not terminate"
+        assert len(calls) == 2, f"expected two sort calls, received {len(calls)}"
+        assert calls[0] is first_event
+        assert calls[1] is second_event
+        assert first_event.is_set()
+        assert not second_event.is_set()
+        assert worker_errors == []
+    finally:
+        allow_old_finish.set()
+        first_event.set()
+        if app.is_monitoring:
+            _stop(app)
+        if old_worker.ident is not None:
+            old_worker.join(2)
+        if new_worker is not None and new_worker.ident is not None:
+            new_worker.join(2)
+
