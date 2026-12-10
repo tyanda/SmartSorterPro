@@ -566,3 +566,121 @@ def test_sorting_done_stores_only_successful_dry_run_for_its_folder(tmp_path):
     app = FakeApp()
     SmartSorterApp._sorting_done(app, 7, 1, 1, 2, True)
     assert app._last_analysis is None
+
+
+
+def test_analysis_completion_stores_plan_for_matching_path_and_restores_controls(tmp_path):
+    from core.sort_plan import PlanSummary, PreviewItem, SortPlan
+
+    row = PreviewItem(
+        str(tmp_path / "photo.jpg"),
+        "photo.jpg",
+        "Images_Web",
+        str(tmp_path / "Images_Web" / "photo.jpg"),
+        "File extension",
+        "planned",
+    )
+    plan = SortPlan(
+        str(tmp_path),
+        (row,),
+        PlanSummary.from_rows((row,)),
+        "complete",
+    )
+
+    class FakeProgress:
+        def __init__(self):
+            self.stopped = False
+            self.values = []
+
+        def stop(self):
+            self.stopped = True
+
+        def set(self, value):
+            self.values.append(value)
+
+    class FakeShell:
+        def __init__(self):
+            self.states = []
+
+        def set_operation_state(self, *args, **kwargs):
+            self.states.append((args, kwargs))
+
+    class FakeCancelEvent:
+        def is_set(self):
+            return False
+
+    class FakeApp:
+        def __init__(self):
+            self.sorting_lock = threading.Lock()
+            self.sorting_lock.acquire()
+            self.sorting_in_progress = True
+            self._closing = False
+            self._active_operation_id = "op-1"
+            self._active_operation_path = str(tmp_path)
+            self._last_sort_plan = None
+            self._last_analysis = None
+            self.cancel_event = FakeCancelEvent()
+            self.progress_bar = FakeProgress()
+            self.shell = FakeShell()
+            self.last_status_text = ""
+
+        def _release_sort_lock(self):
+            SmartSorterApp._release_sort_lock(self)
+
+        def set_gui_state(self, state):
+            self.gui_state = state
+
+    app = FakeApp()
+    SmartSorterApp._analysis_done(app, plan, "op-1")
+
+    assert not app.sorting_lock.locked()
+    assert app._last_sort_plan is plan
+    assert app._last_analysis["path"] == str(tmp_path)
+    assert app._last_analysis["result"]["planned"] == 1
+    assert app.operation_state == "PreviewReady"
+    assert app.gui_state == "normal"
+    assert app.progress_bar.stopped
+    assert app.progress_bar.values == [1.0]
+    assert app.shell.states[-1][1]["progress"] == 1.0
+
+
+def test_last_sort_plan_is_available_only_for_its_selected_folder(tmp_path):
+    from core.sort_plan import PlanSummary, SortPlan
+
+    plan = SortPlan(str(tmp_path / "one"), (), PlanSummary(), "complete")
+
+    class FakeApp:
+        selected_path = str(tmp_path / "one")
+        _last_sort_plan = plan
+
+    app = FakeApp()
+    assert SmartSorterApp.last_sort_plan_for_selected_path.fget(app) is plan
+
+    app.selected_path = str(tmp_path / "two")
+    assert SmartSorterApp.last_sort_plan_for_selected_path.fget(app) is None
+
+
+def test_analysis_completion_ignores_stale_operation_id(tmp_path):
+    from core.sort_plan import PlanSummary, SortPlan
+
+    class FakeLock:
+        locked_state = True
+
+        def locked(self):
+            return self.locked_state
+
+    class FakeApp:
+        sorting_lock = FakeLock()
+        sorting_in_progress = True
+        _active_operation_id = "current"
+        _closing = False
+        _last_sort_plan = None
+        _active_operation_path = str(tmp_path)
+
+    app = FakeApp()
+    plan = SortPlan(str(tmp_path), (), PlanSummary(), "complete")
+
+    SmartSorterApp._analysis_done(app, plan, "stale")
+
+    assert app.sorting_lock.locked()
+    assert app._last_sort_plan is None
