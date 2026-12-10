@@ -67,6 +67,7 @@ def test_filter_matches_name_category_destination_outcome_and_reason():
     assert [row.source_name for row in filter_preview_rows(rows, "invoice")] == ["invoice.pdf"]
     assert [row.source_name for row in filter_preview_rows(rows, "images_web")] == ["photo.jpg", "duplicate.jpg"]
     assert [row.source_name for row in filter_preview_rows(rows, "quarantine")] == ["duplicate.jpg"]
+    assert [row.source_name for row in filter_preview_rows(rows, "карантин")] == ["duplicate.jpg"]
     assert [row.source_name for row in filter_preview_rows(rows, "classifier")] == ["invoice.pdf"]
     assert filter_preview_rows(rows, "not-found") == ()
 
