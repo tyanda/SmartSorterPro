@@ -211,28 +211,24 @@ def test_symlink_root_is_skipped_without_touching_target(tmp_path, monkeypatch):
 
 
 def test_real_sort_consumes_plan_and_revalidates_source_snapshot(tmp_path, monkeypatch):
+    from core import undo
+
     _prepare(monkeypatch)
     source = tmp_path / "photo.jpg"
     source.write_bytes(b"original")
-    original_stat = source.stat()
+    real_write_log = undo.write_sort_log
 
-    real_stat = sorter.os.stat
-    replaced = False
+    def publish_then_replace(log_path, log_data):
+        real_write_log(log_path, log_data)
+        source.write_bytes(b"replacement")
 
-    def replace_before_execution(path, *args, **kwargs):
-        nonlocal replaced
-        if os.fspath(path) == str(source) and not replaced:
-            replaced = True
-            source.write_bytes(b"replacement")
-        return real_stat(path, *args, **kwargs)
-
-    # The planner's first stat sees the original file. The next stat is the
-    # execution revalidation and must reject a replacement with a new identity.
-    monkeypatch.setattr(sorter.os, "stat", replace_before_execution)
+    # Simulate a source replacement after the recoverable journal is
+    # published but immediately before the execution loop.
+    monkeypatch.setattr(undo, "write_sort_log", publish_then_replace)
     result = sorter.sort_directory(str(tmp_path), silent=True)
 
     assert result[0] == 0
     assert result[1] >= 1
     assert source.read_bytes() == b"replacement"
     assert not (tmp_path / "Images_Web" / "photo.jpg").exists()
-    assert (tmp_path / "sort_log.json").exists() is False
+    assert (tmp_path / "sort_log.json").exists()
