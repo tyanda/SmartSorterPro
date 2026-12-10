@@ -177,7 +177,6 @@ class HistoryView(BaseView):
             font=make_font("caption"),
         )
         self.type_filter.grid(row=0, column=1, padx=8, pady=14)
-        self.type_filter.set("Все операции")
 
         self.status_filter = ctk.CTkOptionMenu(
             filters,
@@ -188,7 +187,6 @@ class HistoryView(BaseView):
             font=make_font("caption"),
         )
         self.status_filter.grid(row=0, column=2, padx=8, pady=14)
-        self.status_filter.set("Все статусы")
 
         self.refresh_button = ctk.CTkButton(
             filters,
@@ -211,6 +209,7 @@ class HistoryView(BaseView):
             font=make_font("caption"),
         )
         self.archive_label.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 8))
+        bind_responsive_wraplength(self.archive_label, self, horizontal_padding=48)
 
         self.records_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.records_frame.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 8))
