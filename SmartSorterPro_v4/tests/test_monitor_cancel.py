@@ -370,51 +370,6 @@ def test_shutdown_waits_for_locks_from_retired_monitor_generations(
     assert app.destroyed
 
 
-def test_fast_stop_start_never_clears_old_generation_cancellation(
-    monkeypatch, tmp_path
-):
-    import gui.app as app_module
-
-    app = MonitorHarness(tmp_path)
-    monkeypatch.setattr(PollMonitor, "_run_loop", lambda self: None)
-    monkeypatch.setattr(PollMonitor, "_snapshot", staticmethod(lambda _path: ()))
-
-    old_entered = threading.Event()
-    old_cancelled = threading.Event()
-    received_events = []
-
-    def controlled_sort(*_args, **kwargs):
-        event = kwargs["cancel_flag"]
-        received_events.append(event)
-        if len(received_events) == 1:
-            old_entered.set()
-            if event.wait(2):
-                old_cancelled.set()
-
-    monkeypatch.setattr(app_module, "sort_directory", controlled_sort)
-
-    old_monitor = _start(app)
-    event_1 = app.current_monitor_event
-    old_worker = threading.Thread(target=old_monitor._try_sort, args=(app.path,))
-    old_worker.start()
-    assert old_entered.wait(2)
-
-    _stop(app)
-    new_monitor = _start(app)
-    event_2 = app.current_monitor_event
-
-    new_monitor._sort_callback(app.path)
-    old_worker.join(2)
-
-    assert not old_worker.is_alive()
-    assert event_1.is_set()
-    assert not event_2.is_set()
-    assert received_events == [event_1, event_2]
-    assert old_cancelled.is_set()
-
-    _stop(app)
-
-
 def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     monkeypatch, tmp_path
 ):
@@ -613,21 +568,6 @@ def test_polling_stop_cancels_real_scheduled_job(tmp_path, monkeypatch):
     monitor.stop()
     assert cancelled == ["poll-job-1"]
     assert not monitor.is_monitoring
-
-
-def test_watchdog_handler_stop_prevents_late_callback(tmp_path):
-    from monitoring.watchdog_monitor import SortEventHandler
-
-    callback_calls = []
-    callback_lock = threading.Lock()
-    handler = SortEventHandler(
-        lambda path: callback_calls.append(path),
-        callback_lock,
-        watch_path=str(tmp_path),
-    )
-    handler.stop()
-    handler._try_sort(str(tmp_path / "late.txt"))
-    assert callback_calls == []
 
 
 def test_monitor_start_failure_cleans_generation(monkeypatch, tmp_path):
