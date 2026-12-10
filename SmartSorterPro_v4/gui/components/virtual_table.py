@@ -153,7 +153,8 @@ class VirtualTable(ctk.CTkFrame):
         if buffer < 0:
             raise ValueError("buffer must be non-negative")
 
-        self.row_height = row_height
+        self.row_height = int(round(self._apply_widget_scaling(row_height)))
+        height = int(round(self._apply_widget_scaling(height)))
         self.buffer = buffer
         self.on_select = on_select
         self.root_path = ""
