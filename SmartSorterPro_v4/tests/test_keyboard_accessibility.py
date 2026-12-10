@@ -245,3 +245,19 @@ def test_application_imports_focus_manager_dependencies():
     assert app_module.FocusManager is FocusManager
     assert callable(app_module.collect_focusable_widgets)
     assert callable(app_module.is_text_editing_widget)
+
+
+
+class CTkRadioButton(CTkButton):
+    pass
+
+
+def test_radio_button_activates_command_with_enter_and_space():
+    root = FakeRoot()
+    radio = CTkRadioButton(root)
+    manager = FocusManager(root, lambda: [radio])
+    manager.refresh()
+
+    assert radio.bindings["<Return>"](None) == "break"
+    assert radio.bindings["<space>"](None) == "break"
+    assert radio.invocations == 2

@@ -179,7 +179,7 @@ class FocusManager:
         if name == "CTkButton":
             action, keys = "invoke", ("<Return>", "<space>")
         elif name == "CTkRadioButton":
-            action, keys = "select", ("<Return>", "<space>")
+            action, keys = "invoke", ("<Return>", "<space>")
         elif name in {"CTkCheckBox", "CTkSwitch"}:
             action, keys = "toggle", ("<space>",)
         elif name in {"CTkOptionMenu", "CTkComboBox"}:
