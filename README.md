@@ -14,7 +14,7 @@ SmartSorterPro — настольное приложение для Windows, к�
 - Журнал `sort_log.json` поддерживает откат и защищает от перезаписи исходных файлов.
 - Project Protection защищает Git-, программные и творческие проекты.
 - Фоновая сортировка, отмена, прогресс и режим слежения.
-- Новый интерфейс SmartSorterPro UI: Dashboard, Analysis, Sorting, Protection, Recovery Journal, Monitoring и Settings.
+- Новый интерфейс SmartSorterPro UI: Dashboard, Analysis, Sorting, Protection, History, Recovery Journal, Monitoring и Settings.
 - Для дат изображений используется EXIF, если метаданные доступны; HEIC зависит от `pillow-heif`.
 
 Классификатор использует правила, регулярные выражения, имена и сигнатуры содержимого. Это эвристическая классификация, а не обученная ML-модель и не облачный ИИ.
