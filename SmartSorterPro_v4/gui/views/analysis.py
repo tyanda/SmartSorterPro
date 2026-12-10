@@ -159,6 +159,10 @@ class AnalysisView(BaseView):
             details.append(f"Ошибка: {row.error}")
         self.detail_label.configure(text="\n".join(details))
 
+    def focus_search(self) -> None:
+        """Move keyboard focus to the Analysis filter field."""
+        self.search_entry.focus_set()
+
     def refresh(self):
         plan = self.app.last_sort_plan_for_selected_path
         if plan is not self._displayed_plan:

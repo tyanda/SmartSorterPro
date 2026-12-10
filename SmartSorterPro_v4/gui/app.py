@@ -208,6 +208,15 @@ class SmartSorterApp(ctk.CTk):
             view.grid_remove()
 
         self.navigate("dashboard")
+        self.focus_manager = FocusManager(
+            self,
+            self._keyboard_focusables,
+            on_focus_out=self._on_keyboard_focus_out,
+        )
+        self.focus_manager.refresh()
+        self.bind_all("<Control-s>", self._handle_ctrl_s, add="+")
+        self.bind_all("<Control-f>", self._handle_ctrl_f, add="+")
+        self.bind_all("<Control-z>", self._handle_ctrl_z, add="+")
         self._setup_drag_drop()
         self._setup_logging()
 
@@ -360,6 +369,52 @@ class SmartSorterApp(ctk.CTk):
         self.active_view = view_id
         self.views[view_id].refresh()
         self._refresh_header_status()
+        focus_manager = getattr(self, "focus_manager", None)
+        if focus_manager is not None:
+            focus_manager.refresh()
+
+    def _keyboard_focusables(self):
+        widgets = list(self.shell.navigation.buttons.values())
+        widgets.append(self.shell.cancel_button)
+        active_view = self.views.get(getattr(self, "active_view", None))
+        if active_view is not None:
+            widgets.extend(collect_focusable_widgets(active_view))
+        return widgets
+
+    def _on_keyboard_focus_out(self, widget):
+        navigation_buttons = self.shell.navigation.buttons.values()
+        if widget in navigation_buttons:
+            self.shell.navigation.set_active(self.active_view)
+
+    def _handle_ctrl_s(self, _event=None):
+        if self.active_view != "settings":
+            return None
+        view = self.views.get("settings")
+        if view is not None and getattr(view, "_dirty", False):
+            view._save_category()
+        return "break"
+
+    def _handle_ctrl_f(self, _event=None):
+        if self.active_view != "analysis":
+            return None
+        view = self.views.get("analysis")
+        focus_search = getattr(view, "focus_search", None)
+        if callable(focus_search):
+            focus_search()
+            return "break"
+        return None
+
+    def _handle_ctrl_z(self, _event=None):
+        if self.active_view != "recovery":
+            return None
+        try:
+            focused = self.focus_get()
+        except Exception:
+            focused = None
+        if is_text_editing_widget(focused):
+            return None
+        self.start_undo_thread()
+        return "break"
 
     def _refresh_header_status(self):
         if self.sorting_in_progress:
