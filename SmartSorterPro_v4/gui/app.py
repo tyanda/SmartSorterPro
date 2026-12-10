@@ -634,10 +634,12 @@ class SmartSorterApp(ctk.CTk):
                 f"Сортировка завершена: перемещено {moved}, дубликатов в карантине {duplicates}, "
                 f"пропущено {skipped}."
             )
-        self.shell.set_operation_state(
-            None, self.operation_state, self.last_status_text,
-            cancellable=False, progress=1.0 if not cancelled else None,
-        )
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.set_operation_state(
+                None, self.operation_state, self.last_status_text,
+                cancellable=False, progress=1.0 if not cancelled else None,
+            )
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
@@ -701,13 +703,15 @@ class SmartSorterApp(ctk.CTk):
                 f"дубликатов {summary.quarantined}, пропущено {summary.skipped}, "
                 f"ошибок {summary.errors}."
             )
-        self.shell.set_operation_state(
-            None,
-            self.operation_state,
-            self.last_status_text,
-            cancellable=False,
-            progress=1.0 if not cancelled and plan.status in {"complete", "partial"} else None,
-        )
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.set_operation_state(
+                None,
+                self.operation_state,
+                self.last_status_text,
+                cancellable=False,
+                progress=1.0 if not cancelled and plan.status in {"complete", "partial"} else None,
+            )
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
@@ -771,10 +775,12 @@ class SmartSorterApp(ctk.CTk):
         else:
             self.operation_state = "Completed"
             self.last_status_text = "В журнале не осталось файлов, доступных для восстановления."
-        self.shell.set_operation_state(
-            None, self.operation_state, self.last_status_text,
-            cancellable=False, progress=0.0,
-        )
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.set_operation_state(
+                None, self.operation_state, self.last_status_text,
+                cancellable=False, progress=0.0,
+            )
         logger.info(self.last_status_text)
         self.set_gui_state("normal")
 
