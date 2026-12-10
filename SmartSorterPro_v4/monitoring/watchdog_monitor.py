@@ -180,11 +180,11 @@ class WatchdogMonitor:
         self.request_stop()
         if not wait:
             logger.info("Watchdog остановлен: запрос принят, финализация отложена.")
-            return
+            return False
 
         if not self._finalize_lock.acquire(blocking=False):
             logger.debug("Финализация Watchdog уже выполняется.")
-            return
+            return False
 
         try:
             with self._state_lock:
@@ -193,7 +193,7 @@ class WatchdogMonitor:
 
             if observer is None:
                 logger.info("Watchdog мониторинг остановлен.")
-                return
+                return True
 
             try:
                 # BaseObserver.stop() may synchronously join emitter threads.
@@ -215,7 +215,7 @@ class WatchdogMonitor:
 
             if alive:
                 logger.warning("Поток watchdog не завершился за 5 секунд; ссылки сохранены.")
-                return
+                return False
 
             with self._state_lock:
                 if self._observer is observer:
@@ -224,5 +224,6 @@ class WatchdogMonitor:
                     self._event_handler = None
 
             logger.info("Watchdog мониторинг остановлен.")
+            return True
         finally:
             self._finalize_lock.release()
