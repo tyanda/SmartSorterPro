@@ -841,29 +841,57 @@ class SmartSorterApp(ctk.CTk):
         if callable(prune_locks):
             prune_locks()
 
-        # All tracked monitor callbacks and stop workers are now idle. Flush
-        # their final records before detaching/closing the in-memory handler.
+        # All tracked monitor callbacks and stop workers are now idle. Logging
+        # failures must never strand the application window during shutdown.
         handler = getattr(self, "log_handler", None)
         if handler is not None:
-            messages = handler.drain()
-            if messages:
+            try:
                 try:
-                    self._append_log_batch(messages)
-                except tk.TclError:
-                    # The durable file handler below remains the source of
-                    # truth if Tk has already begun tearing down its widgets.
-                    pass
-            logger.removeHandler(handler)
-            handler.close()
-            self.log_handler = None
+                    messages = handler.drain()
+                except Exception:
+                    logger.exception("Не удалось извлечь финальные записи GUI-журнала")
+                else:
+                    if messages:
+                        try:
+                            self._append_log_batch(messages)
+                        except tk.TclError:
+                            # The durable file handler remains the source of
+                            # truth if Tk has already begun tearing down widgets.
+                            pass
+                        except Exception:
+                            logger.exception("Не удалось вывести финальные записи журнала")
+            finally:
+                try:
+                    logger.removeHandler(handler)
+                except Exception:
+                    logger.exception("Не удалось отсоединить GUI-журнал")
+                try:
+                    handler.close()
+                except Exception:
+                    logger.exception("Не удалось закрыть GUI-журнал")
+                self.log_handler = None
 
         file_handler = getattr(self, "file_log_handler", None)
         if file_handler is not None:
-            file_handler.flush()
-            logger.removeHandler(file_handler)
-            file_handler.close()
-            self.file_log_handler = None
+            try:
+                file_handler.flush()
+            except Exception:
+                logger.exception("Не удалось выполнить финальную запись файлового журнала")
+            finally:
+                try:
+                    logger.removeHandler(file_handler)
+                except Exception:
+                    logger.exception("Не удалось отсоединить файловый журнал")
+                try:
+                    file_handler.close()
+                except Exception:
+                    logger.exception("Не удалось закрыть файловый журнал")
+                self.file_log_handler = None
 
-        if dispatcher is not None:
-            dispatcher.close()
-        self.destroy()
+        try:
+            if dispatcher is not None:
+                dispatcher.close()
+        except Exception:
+            logger.exception("Не удалось закрыть UI event dispatcher")
+        finally:
+            self.destroy()
