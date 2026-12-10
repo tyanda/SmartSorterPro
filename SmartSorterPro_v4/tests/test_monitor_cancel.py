@@ -1,7 +1,6 @@
 import logging
 import threading
 from contextlib import contextmanager
-from logging.handlers import RotatingFileHandler
 
 from gui.app import SmartSorterApp
 from gui.services.ui_event_dispatcher import UIEventDispatcher
@@ -698,15 +697,9 @@ def test_shutdown_keeps_durable_logs_after_watchdog_stop(tmp_path, monkeypatch):
 
     app = MonitorHarness(tmp_path)
     app._ui_pump_after_id = None
-    app.log_handler = app_module.TextHandler(max_records=1000)
-    app.log_handler.setFormatter(logging.Formatter("%(message)s"))
-    log_path = tmp_path / "app.log"
-    app.file_log_handler = RotatingFileHandler(
-        log_path, maxBytes=100_000, backupCount=1, encoding="utf-8"
-    )
-    app.file_log_handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(app.log_handler)
-    logger.addHandler(app.file_log_handler)
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    SmartSorterApp._setup_logging(app)
+    log_path = tmp_path / "SmartSorterPro" / "logs" / "app.log"
 
     displayed = []
     app._append_log_batch = lambda messages: displayed.extend(messages)
