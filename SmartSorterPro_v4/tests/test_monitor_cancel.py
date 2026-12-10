@@ -427,6 +427,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     old_finished = threading.Event()
     allow_old_finish = threading.Event()
     new_attempted = threading.Event()
+    new_waiting_for_filesystem_lock = threading.Event()
     new_started = threading.Event()
 
     calls = []
@@ -434,6 +435,15 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     worker_errors = []
     second_event = None
     real_sort_directory = app_module.sort_directory
+    real_filesystem_operation = sorter.filesystem_operation
+
+    def observed_filesystem_operation():
+        if threading.current_thread().name == "new-monitor-generation":
+            # Signal from inside the actual serialization boundary, immediately
+            # before acquiring the process-wide filesystem lock.
+            new_waiting_for_filesystem_lock.set()
+        with real_filesystem_operation():
+            yield
 
     def controlled_sort_unlocked(_path, **kwargs):
         cancel_flag = kwargs["cancel_flag"]
@@ -464,6 +474,7 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
     # Keep the real sort_directory wrapper and its filesystem_operation lock.
     # Only replace the unlocked filesystem implementation used underneath it.
     monkeypatch.setattr(sorter, "_sort_directory_unlocked", controlled_sort_unlocked)
+    monkeypatch.setattr(sorter, "filesystem_operation", observed_filesystem_operation)
     monkeypatch.setattr(app_module, "sort_directory", tracked_sort_directory)
 
     old_monitor = _start(app)
@@ -484,16 +495,22 @@ def test_fast_stop_start_uses_distinct_events_across_real_worker_threads(
         assert first_event is not second_event
 
         new_worker = threading.Thread(
-            target=new_monitor._sort_callback, args=(app.path,)
+            target=new_monitor._sort_callback,
+            args=(app.path,),
+            name="new-monitor-generation",
         )
         new_worker.start()
 
         # The new callback reaches the real serialization wrapper while the
         # cancelled old operation still owns filesystem_operation().
         assert new_attempted.wait(2), "new generation did not attempt sorting"
+        assert new_waiting_for_filesystem_lock.wait(2), (
+            "new generation did not reach the filesystem serialization boundary"
+        )
         assert old_cancelled.wait(2), "old generation did not observe cancellation"
         assert not new_started.is_set(), (
-            "new generation entered the unlocked sorter before the old one exited"
+            "new generation entered the unlocked sorter while old generation "
+            "still owned the filesystem lock"
         )
 
         allow_old_finish.set()
